@@ -1,0 +1,27 @@
+services:
+  cups:
+    build:
+      context: .
+      dockerfile: Dockerfile.coolify
+    restart: unless-stopped
+    ports:
+      - "${PI_LAN_IP:?Set PI_LAN_IP}:631:631"
+    devices:
+      - "${PRINTER_USB:?Set PRINTER_USB}:${PRINTER_USB:?Set PRINTER_USB}:rw"
+    volumes:
+      - cups-config:/etc/cups
+      - cups-logs:/var/log/cups
+    environment:
+      CUPS_ADMIN_PASSWORD: "${CUPS_ADMIN_PASSWORD:?Set CUPS_ADMIN_PASSWORD}"
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        test -n "$$CUPS_ADMIN_PASSWORD"
+        printf 'admin:%s\n' "$$CUPS_ADMIN_PASSWORD" | chpasswd
+        unset CUPS_ADMIN_PASSWORD
+        /usr/sbin/cupsd -t
+        exec /usr/sbin/cupsd -f
+volumes:
+  cups-config:
+  cups-logs:

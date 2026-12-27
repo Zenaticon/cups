@@ -1,0 +1,21 @@
+FROM debian:trixie-slim AS builder
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential pkg-config libavahi-client-dev libpam0g-dev libssl-dev libusb-1.0-0-dev zlib1g-dev
+WORKDIR /src
+COPY . .
+RUN ./configure --prefix=/usr --libdir=/usr/lib --libexecdir=/usr/lib --sysconfdir=/etc --localstatedir=/var --with-system-groups=lpadmin \
+    && make clean && make -j2 && make install DESTDIR=/buildroot
+
+FROM debian:trixie-slim
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    cups-filters printer-driver-gutenprint ghostscript libavahi-client3 libusb-1.0-0 libpam-modules libssl3t64 openssl \
+    && groupadd -f lpadmin && useradd -m -G lpadmin admin \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=builder /buildroot/usr/ /usr/
+COPY --from=builder /buildroot/etc/ /etc/
+RUN cp -f /usr/lib/libcups.so.2 /usr/lib/*-linux-gnu/libcups.so.2 && ldconfig && chmod 700 /usr/lib/cups/backend/usb && mkdir -p /run/cups /var/log/cups /var/spool/cups
+RUN sed -i "s/^SystemGroup .*/SystemGroup root lpadmin/" /etc/cups/cups-files.conf
+EXPOSE 631
+CMD ["/usr/sbin/cupsd", "-f"]
+RUN sed -i -e 's/^Listen localhost:631/Port 631/' -e 's/^Browsing .*/Browsing Yes/' \
+    -e 's/^BrowseLocalProtocols .*/BrowseLocalProtocols none/' \
+    -e '/^<Location /,/<\/Location>/s/Order allow,deny/Order deny,allow/' /etc/cups/cupsd.conf
