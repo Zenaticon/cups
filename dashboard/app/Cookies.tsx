@@ -34,17 +34,29 @@ export function rememberPaper(media: string) {
 }
 
 export function LegalLinks() {
+  const year = new Date().getFullYear();
   return (
-    <footer className="mt-6 flex flex-wrap items-center justify-center gap-x-[18px] gap-y-2 text-xs text-dim [&>*:hover]:text-action [&>*:hover]:underline">
-      <Link href="/termeni">Termeni și condiții</Link>
-      <Link href="/privacy">Confidențialitate</Link>
-      <Link href="/cookies">Cookies</Link>
-      <button
-        type="button"
-        onClick={() => window.dispatchEvent(new Event("cookie-settings"))}
-      >
-        Preferințe cookie
-      </button>
+    <footer className="mt-auto border-t border-line bg-paper px-4 py-5 text-xs text-dim peer-data-[panel]:pb-[calc(94px+env(safe-area-inset-bottom))] panel:px-[3vw] panel:peer-data-[panel]:ml-[193px] panel:peer-data-[panel]:pb-5 roomy:px-[5vw] roomy:peer-data-[panel]:ml-[235px]">
+      <div className="mx-auto flex max-w-[1170px] flex-wrap items-center justify-between gap-4">
+        <span>
+          © {year > 2026 ? "2026-" + year : "2026"} PrintHub. Toate drepturile
+          rezervate.
+        </span>
+        <nav
+          aria-label="Informații legale"
+          className="ml-auto flex flex-wrap justify-end gap-x-4 gap-y-2 [&>*:hover]:text-action [&>*:hover]:underline"
+        >
+          <Link href="/termeni">Termeni și condiții</Link>
+          <Link href="/privacy">Confidențialitate</Link>
+          <Link href="/cookies">Cookies</Link>
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new Event("cookie-settings"))}
+          >
+            Preferințe cookie
+          </button>
+        </nav>
+      </div>
     </footer>
   );
 }

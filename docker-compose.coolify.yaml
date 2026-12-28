@@ -41,12 +41,28 @@ services:
         esac
         /usr/sbin/cupsd -t
         exec /usr/sbin/cupsd -f
+  converter:
+    build:
+      context: ./converter
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    mem_limit: 768m
+    pids_limit: 128
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=384m,mode=1777,nosuid,nodev
+    volumes:
+      - convert-runtime:/run/convert
   printhub:
     build:
       context: ./dashboard
     restart: unless-stopped
     depends_on:
       - cups
+      - converter
     expose:
       - "3000"
     environment:
@@ -60,11 +76,13 @@ services:
       BETTER_AUTH_SECRET: "${BETTER_AUTH_SECRET:-}"
     volumes:
       - printhub-data:/app/data
+      - convert-runtime:/run/convert:ro
       - cups-runtime:/run/cups:ro
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
 volumes:
+  convert-runtime:
   cups-runtime:
   printhub-data:
   cups-config:

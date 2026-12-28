@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { DatabaseSync } from "node:sqlite";
 import type { Viewer } from "./server";
 import { settings, server } from "./server";
+import { allEvents } from "./events";
 import { preferences } from "./preferences";
 import { Problem, purgeDocuments, bridge } from "./printing";
 import { canMail, sendLink } from "./mail";
@@ -44,6 +45,7 @@ export const userActions = [
   "adminEdit",
   "invite",
   "preferences",
+  "alertEvents",
   "defaultPrinter",
   "verifyCurrent",
 ];
@@ -87,6 +89,20 @@ export async function account(
       body: { email: user.email, callbackURL: "/cont" },
     });
     return { message: "Verifică linkul primit prin email." };
+  }
+  if (action === "alertEvents") {
+    const { channel, events } = z
+      .object({
+        channel: z.enum(["browser", "email"]),
+        events: z.array(z.enum(allEvents)).max(allEvents.length),
+      })
+      .strict()
+      .parse(data);
+    const column = channel === "browser" ? "browserEvents" : "emailEvents";
+    db.prepare(
+      `INSERT INTO preferences(uid,${column}) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET ${column}=excluded.${column}`,
+    ).run(user.id, JSON.stringify([...new Set(events)]));
+    return {};
   }
   if (action === "preferences") {
     if (typeof data.enabled !== "boolean")

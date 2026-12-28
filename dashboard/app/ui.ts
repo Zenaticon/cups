@@ -7,9 +7,6 @@ export const title =
   "text-[clamp(25px,3vw,32px)] font-[780] leading-tight tracking-[-0.04em]";
 export const heading =
   "text-[17px] font-[780] leading-tight tracking-[-0.04em] panel:text-xl";
-export const primary =
-  "bg-[#4b58e7] text-white shadow-[0_2px_3px_#253abe20] hover:bg-[#3746d4]";
-export const subtle = "border border-line bg-paper px-3 text-ink";
 export const link =
   "inline-flex items-center gap-1.5 text-[13px] font-bold text-action [&>svg]:size-[15px]";
 export const avatar =
@@ -18,13 +15,8 @@ export const alert =
   "rounded-[10px] bg-[#eb405518] px-[15px] py-3 wrap-anywhere text-[#c63843] dark:text-[#ff9797]";
 export const note = "px-6 pb-[18px] text-[13px] text-dim";
 export const fields = "mt-[21px] grid grid-cols-1 gap-4 [&>.flex]:justify-end";
-export const label =
-  "grid min-w-0 gap-[7px] text-[13px] font-[680] [&>select]:w-full";
-export const share = "flex items-center gap-[9px] wrap-anywhere";
-export const input =
-  "w-full min-w-0 max-w-full rounded-[10px] border border-line bg-paper font-medium text-ink shadow-[0_1px_3px_#25305a08] focus:outline-2 focus:outline-[#6378ff66]";
-export const select =
-  "min-w-0 max-w-full rounded-[10px] border border-line bg-paper px-3 py-[9px] text-[13px] font-medium text-ink shadow-[0_1px_3px_#25305a08] focus:outline-2 focus:outline-[#6378ff66]";
+export const label = "grid min-w-0 gap-[7px] text-[13px] font-[680]";
+export const input = "w-full min-w-0";
 export const setting = [
   "flex flex-wrap items-center justify-end gap-4 p-4 wrap-anywhere panel:p-6",
   "not-first:border-t not-first:border-line [&>svg]:size-6 [&>svg]:text-action",
@@ -35,7 +27,7 @@ export const setting = [
   "[&>div.flex]:ml-auto [&>div.flex]:justify-end [&>.button]:ml-auto",
 ].join(" ");
 export const danger =
-  "border-[#ea355a66]! [&_svg:not(button_svg)]:text-[#eb4269]!";
+  "border-[#ea355a66]! [&>svg]:text-[#eb4269] [&>div>svg]:text-[#eb4269]";
 export const empty =
   "flex flex-col items-center justify-center gap-[15px] p-[46px] text-dim";
 export const jobs =

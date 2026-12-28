@@ -4,7 +4,7 @@ Panou în română pentru serverul CUPS, cu Next.js, HeroUI, Tailwind CSS, Bette
 
 ## Build prin SSH de pe coolify-pi pe coolify-build
 
-`coolify-pi` (ARM64) inițiază conexiunea. `coolify-build` (x86_64) construiește ambele imagini pentru `linux/arm64` cu Docker Buildx. Pi-ul le importă prin SSH. Coolify pornește CUPS și PrintHub pe Pi folosind `/docker-compose.pi.yaml`. Imprimanta, volumele, secretele aplicației și tunelul rămân pe Pi.
+`coolify-pi` (ARM64) inițiază conexiunea. `coolify-build` (x86_64) construiește cele trei imagini pentru `linux/arm64` cu Docker Buildx. Pi-ul le importă prin SSH. Coolify pornește CUPS, PrintHub și serviciul de conversie pe Pi folosind `/docker-compose.pi.yaml`. Imprimanta, volumele, secretele aplicației și tunelul rămân pe Pi.
 
 ### Pregătire
 
@@ -32,14 +32,14 @@ Panou în română pentru serverul CUPS, cu Next.js, HeroUI, Tailwind CSS, Bette
    ./scripts/build-pi coolify-build
    ```
 
-   Scriptul trimite fișierele din commitul `HEAD` prin `git archive`. Păstrează datele sensibile în Coolify și în afara Git. Pe builder, `docker-compose.build.yaml` este citit de Buildx Bake. Scriptul transferă imaginile cu `docker image save` și `docker image load`, verifică arhitectura și commitul ambelor imagini și apoi aplică eticheta `pi`. Prefixul `localhost/printhub` denumește imaginile din Docker local. Nu este necesar un registry.
+   Scriptul trimite fișierele din commitul `HEAD` prin `git archive`. Păstrează datele sensibile în Coolify și în afara Git. Pe builder, `docker-compose.build.yaml` este citit de Buildx Bake. Scriptul transferă imaginile cu `docker image save` și `docker image load`, verifică arhitectura și commitul celor trei imagini și apoi aplică eticheta `pi`. Prefixul `localhost/printhub` denumește imaginile din Docker local. Nu este necesar un registry.
 4. **După mesajul `Ready on the Pi`**, schimbă **Docker Compose Location** la `/docker-compose.pi.yaml` în aceeași resursă Coolify. Păstrează variabilele și volumele existente. Lasă `PRINTHUB_IMAGE_TAG` nesetat pentru a folosi eticheta `pi`. Salvează și rulează **Redeploy**.
 
 ### Actualizări și revenire
 
 Pe Pi, din clona proiectului, rulează `git pull --ff-only && ./scripts/build-pi coolify-build`. După succes, rulează **Redeploy** în Coolify. Dacă buildul sau transferul eșuează, lasă serviciile curente pornite. Fișierul de pe Pi folosește `pull_policy: never` și nu conține secțiuni `build`.
 
-Pentru revenire, identifică o versiune disponibilă pentru ambele servicii cu `docker image ls 'localhost/printhub/*'`. Setează `PRINTHUB_IMAGE_TAG` la acel SHA complet și rulează **Redeploy**. Elimină variabila când vrei să folosești din nou eticheta `pi`. Păstrează suficient spațiu pe ambele sisteme pentru imaginile versiunilor anterioare.
+Pentru revenire, identifică o versiune disponibilă pentru toate cele trei servicii cu `docker image ls 'localhost/printhub/*'`. Setează `PRINTHUB_IMAGE_TAG` la acel SHA complet și rulează **Redeploy**. Elimină variabila când vrei să folosești din nou eticheta `pi`. Păstrează suficient spațiu pe ambele sisteme pentru imaginile versiunilor anterioare.
 
 ## Instalare în Coolify
 
@@ -64,10 +64,19 @@ Pentru revenire, identifică o versiune disponibilă pentru ambele servicii cu `
 - La actualizare sunt păstrate conturile, rolurile și PDF-urile existente. Din **Setări → Verifică emailul** confirmă adresa veche pentru a putea activa alertele prin email. La schimbarea adresei, cea actuală rămâne activă până la confirmarea celei noi.
 - **Utilizatori** este rezervată administratorului. Invitația conține un link de unică folosință, valabil 24 de ore, prin care destinatarul își alege parola. Contul apare în tabel la finalizarea invitației. Pentru acces limitat, debifează „Toate” și selectează imprimantele permise. O listă goală blochează imprimarea prin PrintHub. Restricțiile se aplică și la reimprimare și reluare.
 - În **Imprimante**, alege **Setează implicită**. Fiecare cont are propria alegere. Dacă aceasta lipsește ori nu mai este permisă, se folosește imprimanta implicită CUPS, dacă este permisă, apoi prima permisă. Panoul afișează doar cardul acesteia. Se pot trimite documente și la celelalte imprimante permise.
-- În **Setări**, activează separat emailul și notificările browserului. Sunt oprite inițial. Monitorul verifică imprimantele la aproximativ 15 secunde în repaus și la 4 secunde când CUPS raportează o imprimare în curs. Reîncărcarea datelor declanșează și ea o verificare. La prima citire înregistrează starea. O modificare observată la imprimanta implicită generează alerte pentru canalele activate. Tranzițiile foarte scurte pot să nu fie observate. Web Push necesită HTTPS, permisiunea browserului și acces la serviciul push. Pe iPhone cu iOS 16.4 sau mai nou adaugă site-ul pe ecranul principal, deschide aplicația de acolo și permite notificările.
+- În **Setări**, activează separat emailul și notificările browserului. Sunt oprite inițial. Sub fiecare comutator poți alege separat evenimentele dorite. Selecția se păstrează când oprești canalul. Inițial sunt bifate toate evenimentele, inclusiv pentru conturile existente. Dacă debifezi toate opțiunile, canalul nu trimite alerte. Aceleași preferințe pentru browser se aplică și alertelor locale. Monitorul verifică imprimantele la aproximativ 15 secunde în repaus și la 4 secunde când CUPS raportează o imprimare în curs. Reîncărcarea datelor declanșează și ea o verificare. La prima citire înregistrează starea. O modificare observată la imprimanta implicită generează alerte pentru canalele activate. Tranzițiile foarte scurte pot să nu fie observate. Web Push necesită HTTPS, permisiunea browserului și acces la serviciul push. Pe iPhone cu iOS 16.4 sau mai nou adaugă site-ul pe ecranul principal, deschide aplicația de acolo și permite notificările.
 - Dacă Brave pe Windows raportează „Registration failed - push service error”, verifică opțiunea **Use Google services for push messaging** în `brave://settings/privacy`. Pentru livrare push activeaz-o, repornește browserul, permite notificările pentru domeniu și apasă **Reîncearcă activarea push**. Dacă serviciul push nu răspunde, iar browserul a acordat permisiunea, alertele locale depind de actualizarea unei file PrintHub deschise. Verifică și permisiunile din Windows.
-- **Setări → Ștergere documente** acționează exclusiv asupra contului curent, inclusiv pentru administrator. **Prune** elimină documente mai vechi de 1, 7, 30, 60 sau 90 de zile la momentul confirmării. **Wipe** elimină toate documentele proprii. Ambele elimină și lucrările din CUPS, inclusiv cele active. Nu sunt operații programate.
+- **Setări → Ștergere documente** acționează exclusiv asupra contului curent, inclusiv pentru administrator. **Prune** elimină documente mai vechi de 1, 7, 30, 60 sau 90 de zile la momentul confirmării. **Wipe** elimină toate documentele proprii. Ambele elimină și lucrările asociate din CUPS. Dacă o lucrare vizată se imprimă sau a fost oprită în timpul imprimării, așteaptă finalizarea ori anuleaz-o explicit și așteaptă confirmarea CUPS. Aceeași protecție se aplică ștergerii individuale și ștergerii contului, inclusiv de către administrator. Nu sunt operații programate.
 - La ștergerea unui cont, persoana care face operația confirmă cu propria parolă. PrintHub verifică și elimină lucrările asociate din CUPS înainte de a șterge PDF-urile, sesiunile, cheile, preferințele și contul. Dacă eliminarea din CUPS eșuează, reîncearcă după restabilirea conexiunii. Contul de administrator nu poate fi șters.
+
+Înregistrările vechi din CUPS care au titlu intern PrintHub și nu mai au corespondent în arhivă apar doar la administrator ca „Lucrare PrintHub #…” și „Cont neidentificat”. Administratorul le poate verifica și șterge după finalizare. Titlul intern singur nu permite recuperarea identității.
+
+## Fișiere și conversie
+
+- În **Setări → Încărcarea documentelor** administratorul poate activa fiecare format și poate alege o limită între 1 și 100 MB pentru un fișier. Inițial sunt permise toate formatele de mai jos, cu limita de 20 MB. Debifarea tuturor oprește încărcările noi. Regulile se aplică pe server atât la conversia pentru previzualizare, cât și la trimiterea documentului. Istoricul și reimprimarea documentelor deja arhivate rămân disponibile. Proxy-ul și Cloudflare pot impune o limită mai mică.
+- Sunt acceptate PDF, DOCX, DOC, ODT, RTF, TXT, MD, XLSX, XLS, ODS, CSV, TSV, PPTX, PPT, ODP, ODG, JPEG/JPG, PNG, WebP, HEIC/HEIF, AVIF, BMP, GIF și TIFF/TIF. Textul și fișierele tabelare simple folosesc UTF-8. Markdown este tipărit ca text. Pentru imagini animate se folosește primul cadru, iar pentru TIFF se păstrează paginile.
+- PDF, JPEG și PNG se procesează direct. Celelalte formate se trimit la server pentru previzualizare și la imprimare. Serviciul `converter` folosește LibreOffice și biblioteci de imagini, procesează un singur document la un moment dat și șterge fișierele temporare la sfârșitul conversiei. Fonturile sau aranjarea în pagină pot diferi față de aplicația originală. Verifică previzualizarea. Documentele protejate, cu macrocomenzi sau prea complexe pot necesita export local în PDF.
+- `converter` folosește un socket Unix în volumul `convert-runtime`, un director temporar în memorie de maximum 384 MB și o limită de memorie de 768 MB. Rulează fără rețea, fără acces la baza de date, secretele aplicației sau socketul CUPS. Nu îi atribui domeniu sau port în Coolify. Nu sunt necesare variabile noi. La prima actualizare rulează scriptul de build pentru toate imaginile înainte de redeploy.
 
 ## Imprimare și limitele driverului
 
@@ -85,14 +94,14 @@ Pentru revenire, identifică o versiune disponibilă pentru ambele servicii cu `
 - Conectarea cu parolă acceptă email sau nume de utilizator. Din **Setări** poți activa TOTP. Scanează codul QR, verifică un cod din aplicația de autentificare și păstrează codurile de rezervă în siguranță.
 - Un passkey cu verificare locală prin PIN sau biometrie este o alternativă la fluxul cu parolă și TOTP. Ceremonia WebAuthn necesită HTTPS pe domeniul configurat sau localhost pentru teste.
 - Utilizatorii pot lista, previzualiza, suspenda, relua, anula, șterge și reimprima numai lucrările lor. Administratorul gestionează și imprimantele, driverele și toate lucrările. Înregistrarea proprietarului folosește ID-ul Better Auth. Numele utilizatorului din momentul trimiterii apare în tabel.
-- Documentele trimise prin PrintHub (PDF, JPEG, PNG, maximum 20 MB) sunt păstrate ca PDF în SQLite până la ștergere. Reimprimarea creează o lucrare în contul persoanei care a cerut-o. Urmărește spațiul liber pe Raspberry Pi. Ștergerea cere și eliminarea din CUPS a lucrării corespunzătoare, dacă mai există. Nu elimină copii independente, de exemplu din backupuri.
+- Documentele trimise prin PrintHub sunt păstrate ca PDF în SQLite până la ștergere. Reimprimarea creează o lucrare în contul persoanei care a cerut-o. Urmărește spațiul liber pe Raspberry Pi. Ștergerea cere și eliminarea din CUPS a lucrării corespunzătoare, dacă mai există. Nu elimină copii independente, de exemplu din backupuri.
 - Lucrările trimise direct prin IPP, AirPrint sau din CUPS sunt vizibile în panou doar pentru administrator. Numele furnizat de clientul IPP nu dovedește identitatea unui cont PrintHub. Pentru acestea, previzualizarea depinde de păstrarea în CUPS a primului document în format PDF, PNG sau JPEG. Reimprimarea depinde de suportul CUPS pentru repornirea lucrării.
 - Autentificarea PrintHub se aplică panoului. Clienții locali folosesc în continuare permisiunile IPP ale CUPS. Restricționează portul 631 la rețeaua locală de încredere.
 - Păstrează copii de siguranță securizate pentru `printhub-data` și `cups-config`. Oprește PrintHub înainte de copierea întregului volum SQLite sau folosește un backup SQLite consistent. Volumul conține documente, sesiuni și chei de autentificare.
 
 ## Verificare pentru dezvoltare
 
-Din directorul `dashboard` cu Node 24, rulează `npm ci`, `npm run check`, `npm run build` și `python3 -B -m unittest discover -s tests`. Containerul de producție include Python 3 și python3-cups.
+Din directorul `dashboard` cu Node 24, rulează `npm ci`, `npm run check`, `npm run build`, `node --test tests/policies.test.mjs` și `python3 -B -m unittest discover -s tests`. Containerul de producție include Python 3 și python3-cups.
 
 Pentru testul de integrare folosește exclusiv o instanță Docker temporară, cu date goale și o coadă **PrintHub_Test** în pauză, care acceptă lucrări, fără acces la o imprimantă fizică. Pornește containerul de test `ph-v3` cu portul `127.0.0.1:3334:3000`, socketul CUPS de test, `CUPS_ADMIN_PASSWORD`, un cod temporar `PRINTHUB_SETUP_CODE`, `BETTER_AUTH_URL=http://localhost:3334` și `PRINTHUB_TEST_SMTP=1`. Pornește receptorul local și testele din directorul dashboard.
 
@@ -103,3 +112,10 @@ PRINTHUB_TEST_SETUP_CODE="$PRINTHUB_SETUP_CODE" node --test tests/integration.mj
 ```
 
 Testul creează și șterge conturi, modifică permisiunile și starea cozii, verifică emailurile locale și trimite documente de probă. Receptorul de test păstrează linkurile în containerul temporar. Nu folosi date sau credențiale de producție.
+
+Verifică regulile de încărcare și selecția alertelor cu Node 24. Într-o instalare Docker de test cu serviciul de conversie pornit, verifică și conversia folosind documentele sintetice generate de test.
+
+```sh
+node --test tests/policies.test.mjs
+docker exec -i NUME_CONTAINER_CONVERTER python3 - < tests/converter.py
+```

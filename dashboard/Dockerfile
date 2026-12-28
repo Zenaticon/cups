@@ -14,7 +14,7 @@ COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
 COPY --chown=node:node bridge.py device_status.py ./
-RUN install -d -m 700 -o node -g node /app/data
+RUN install -d -m 700 -o node -g node /app/data /run/convert
 USER node
 EXPOSE 3000
 CMD ["node","server.js"]

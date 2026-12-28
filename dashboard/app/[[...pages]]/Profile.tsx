@@ -1,4 +1,7 @@
 "use client";
+import { waitForPrint } from "@/lib/job-state";
+import { allEvents, eventLabels, type PrinterEvent } from "@/lib/events";
+import { CheckField } from "../Controls";
 import * as ui from "@/app/ui";
 import { localAlerts, saveBrowserAlerts } from "@/lib/browser-alerts";
 import { useState, type FormEvent } from "react";
@@ -254,6 +257,61 @@ export function PreferenceSwitch({
   );
 }
 
+function EventChoices({
+  channel,
+  selected,
+  refresh,
+}: {
+  channel: "browser" | "email";
+  selected: PrinterEvent[];
+  refresh: () => Promise<void>;
+}) {
+  const [pending, setPending] = useState<PrinterEvent[]>(),
+    [error, setError] = useState("");
+  async function toggle(event: PrinterEvent, checked: boolean) {
+    if (pending) return;
+    const events = checked
+      ? [...selected, event]
+      : selected.filter((e) => e !== event);
+    setPending(events);
+    setError("");
+    try {
+      await call("alertEvents", { channel, events });
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPending(undefined);
+    }
+  }
+  return (
+    <fieldset className="grid gap-3 px-4 pb-6 sm:grid-cols-2 panel:px-6 roomy:grid-cols-3">
+      <legend className="sr-only">
+        {channel === "browser" ? "Evenimente browser" : "Evenimente email"}
+      </legend>
+      {allEvents.map((event) => (
+        <CheckField
+          key={event}
+          label={eventLabels[event]}
+          isDisabled={!!pending}
+          isSelected={(pending ?? selected).includes(event)}
+          onChange={(v) => void toggle(event, v)}
+        />
+      ))}
+      {!(pending ?? selected).length && (
+        <p className="col-span-full text-dim">
+          Niciun eveniment selectat. Nu vei primi alerte pe acest canal.
+        </p>
+      )}
+      {error && (
+        <p role="alert" className={ui.alert}>
+          {error}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
 export function Alerts({
   user,
   snapshot,
@@ -300,6 +358,11 @@ export function Alerts({
           save={browser}
         />
       </div>
+      <EventChoices
+        channel="browser"
+        selected={snapshot.prefs.browserEvents}
+        refresh={refresh}
+      />
       {local && snapshot.prefs.browser && (
         <div className="grid gap-[9px] border-b border-line px-4 pb-[18px] text-[13px] wrap-anywhere panel:px-[22px] [&_.button]:justify-self-end">
           <p role="status">
@@ -347,15 +410,22 @@ export function Alerts({
           }}
         />
       </div>
+      <EventChoices
+        channel="email"
+        selected={snapshot.prefs.emailEvents}
+        refresh={refresh}
+      />
     </section>
   );
 }
 
 export function DeleteDialog({
   target,
+  blocked,
   close,
   after,
 }: {
+  blocked: boolean;
   target: { id: string; username: string };
   close: () => void;
   after: () => void;
@@ -381,7 +451,7 @@ export function DeleteDialog({
       <form className={ui.fields} onSubmit={submit}>
         <p className="text-dim">
           Toate documentele, lucrările PrintHub și datele contului vor fi șterse
-          definitiv, inclusiv din coada CUPS.
+          definitiv, inclusiv din coada CUPS. {blocked && waitForPrint}
         </p>
         <Password label="Confirmă cu parola ta" />
         {error && (
@@ -389,14 +459,20 @@ export function DeleteDialog({
             {error}
           </p>
         )}
-        <Button type="submit" variant="danger" isDisabled={busy}>
+        <Button type="submit" variant="danger" isDisabled={busy || blocked}>
           Șterge definitiv
         </Button>
       </form>
     </Panel>
   );
 }
-export function DeleteAccount({ user }: { user: Viewer }) {
+export function DeleteAccount({
+  user,
+  blocked,
+}: {
+  user: Viewer;
+  blocked: boolean;
+}) {
   const [opened, setOpen] = useState(false);
   return (
     <section className={`${ui.box} ${ui.setting} ${ui.danger}`}>
@@ -404,15 +480,21 @@ export function DeleteAccount({ user }: { user: Viewer }) {
       <div>
         <h2 className={ui.heading}>Ștergere cont</h2>
         <p className="text-dim">
-          Elimină definitiv contul și toate documentele tale.
+          Elimină definitiv contul și toate documentele tale.{" "}
+          {blocked && waitForPrint}
         </p>
       </div>
-      <Button variant="danger" onPress={() => setOpen(true)}>
+      <Button
+        variant="danger"
+        isDisabled={blocked}
+        onPress={() => setOpen(true)}
+      >
         Șterge contul
       </Button>
       {opened && (
         <DeleteDialog
           target={user}
+          blocked={blocked}
           close={() => setOpen(false)}
           after={() => window.location.replace("/login")}
         />

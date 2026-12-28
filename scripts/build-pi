@@ -34,11 +34,12 @@ git archive --format=tar "$revision" |
         }
         docker buildx bake -f docker-compose.build.yaml --load >&2
         docker image save "localhost/printhub/cups:$PRINTHUB_IMAGE_TAG" \
+                          "localhost/printhub/converter:$PRINTHUB_IMAGE_TAG" \
                           "localhost/printhub/printhub:$PRINTHUB_IMAGE_TAG"
     ' | docker image load
 
 # Leave the active tags alone on a failed transfer or a platform mismatch.
-for service in cups printhub; do
+for service in cups printhub converter; do
     image="localhost/printhub/$service:$revision"
     actual=$(docker image inspect --format '{{.Os}}/{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")
     if [[ $actual != "linux/arm64 $revision" ]]; then
@@ -46,7 +47,7 @@ for service in cups printhub; do
         exit 1
     fi
 done
-for service in cups printhub; do
+for service in cups printhub converter; do
     docker image tag "localhost/printhub/$service:$revision" "localhost/printhub/$service:pi"
 done
 echo "Ready on the Pi: $revision. Redeploy /docker-compose.pi.yaml in Coolify."

@@ -1,9 +1,15 @@
 "use client";
 import * as ui from "@/app/ui";
-import { Button, Input, InputOTP, REGEXP_ONLY_DIGITS } from "@heroui/react";
+import {
+  Modal,
+  Button,
+  Input,
+  InputOTP,
+  REGEXP_ONLY_DIGITS,
+} from "@heroui/react";
 import { useTheme } from "next-themes";
-import { Eye, EyeOff, X, Sun, Moon } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Eye, EyeOff, Sun, Moon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 export function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
   return (
@@ -76,34 +82,23 @@ export function Panel({
   children: ReactNode;
   wide?: boolean;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current!;
-    d.showModal();
-    return () => d.close();
-  }, []);
   return (
-    <dialog
-      className={
-        ui.box +
-        " m-auto max-h-[92dvh] overflow-auto p-6 wrap-anywhere text-ink backdrop:bg-[#10141c65] backdrop:backdrop-blur-[4px] max-[391px]:p-4 [&_h2]:max-w-[calc(100%-60px)] " +
-        (wide ? "w-[min(900px,96vw)]" : "w-[min(510px,94vw)]")
-      }
-      ref={ref}
-      aria-label={title}
-      onCancel={(e) => {
-        e.preventDefault();
-        close();
+    <Modal.Backdrop
+      isOpen
+      onOpenChange={(open) => {
+        if (!open) close();
       }}
     >
-      <div className={ui.row}>
-        <h2 className={ui.heading}>{title}</h2>
-        <Button variant="ghost" isIconOnly aria-label="Închide" onPress={close}>
-          <X />
-        </Button>
-      </div>
-      {children}
-    </dialog>
+      <Modal.Container size={wide ? "lg" : "md"} scroll="inside">
+        <Modal.Dialog>
+          <Modal.CloseTrigger aria-label="Închide" />
+          <Modal.Header>
+            <Modal.Heading>{title}</Modal.Heading>
+          </Modal.Header>
+          <Modal.Body>{children}</Modal.Body>
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
   );
 }
 
@@ -217,21 +212,13 @@ export function Code() {
       >
         <InputOTP.Group className="min-w-0 flex-1">
           {[0, 1, 2].map((i) => (
-            <InputOTP.Slot
-              className="h-[46px] min-w-0 flex-1"
-              key={i}
-              index={i}
-            />
+            <InputOTP.Slot className="min-w-0 flex-1" key={i} index={i} />
           ))}
         </InputOTP.Group>
         <InputOTP.Separator />
         <InputOTP.Group className="min-w-0 flex-1">
           {[3, 4, 5].map((i) => (
-            <InputOTP.Slot
-              className="h-[46px] min-w-0 flex-1"
-              key={i}
-              index={i}
-            />
+            <InputOTP.Slot className="min-w-0 flex-1" key={i} index={i} />
           ))}
         </InputOTP.Group>
       </InputOTP>

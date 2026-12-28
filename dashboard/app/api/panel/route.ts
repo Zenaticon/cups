@@ -10,6 +10,7 @@ import {
   testPage,
 } from "@/lib/printing";
 
+import { uploads, saveUploads, prepareUpload } from "@/lib/uploads";
 import { userActions, account, extra } from "@/lib/members";
 import { ZodError } from "zod";
 let adding = false;
@@ -62,13 +63,32 @@ export async function POST(req: Request) {
       return send({
         ...(await snapshot(db, user)),
         ...extra(db, user),
+        uploads: uploads(db),
         signup: user.admin && settings(db).signup,
       });
-    if (action === "print") {
+    if (action === "print" || action === "convert") {
       const params = JSON.parse(
         decodeURIComponent(req.headers.get("x-document") || "{}"),
       );
-      const file = await normalize(await read(req, 20 * 1024 * 1024), params);
+      if (!params || typeof params !== "object" || Array.isArray(params))
+        throw new Problem("Date invalide.");
+      const input = await read(req, uploads(db).maxMB * 1024 * 1024);
+      const prepared = await prepareUpload(
+        uploads(db),
+        input,
+        params.title,
+        action === "convert",
+      );
+      if (action === "convert")
+        return new Response(new Uint8Array(prepared), {
+          headers: {
+            ...headers,
+            "Content-Type":
+              prepared[0] === 255 ? "image/jpeg" : "application/pdf",
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
+      const file = await normalize(prepared, params);
       return send(
         await submit(
           db,
@@ -110,6 +130,10 @@ export async function POST(req: Request) {
     if (userActions.includes(action))
       return send(await account(req, user, action, data));
     if (!user.admin) return send({ error: "Doar pentru administratori." }, 403);
+    if (action === "uploads") {
+      saveUploads(db, data);
+      return send({});
+    }
     if (action === "registration" && typeof data.enabled === "boolean") {
       db.prepare("UPDATE panel SET signup=? WHERE id=1").run(
         data.enabled ? 1 : 0,

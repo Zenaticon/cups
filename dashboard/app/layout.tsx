@@ -1,4 +1,4 @@
-import { CookieBanner } from "./Cookies";
+import { CookieBanner, LegalLinks } from "./Cookies";
 import { Providers } from "./providers";
 import type { ReactNode } from "react";
 import "./globals.css";
@@ -13,10 +13,11 @@ export default function Layout({ children }: { children: ReactNode }) {
       lang="ro"
       suppressHydrationWarning
     >
-      <body className="bg-page font-sans text-sm leading-normal text-ink [&_button]:cursor-pointer [&_button:disabled]:cursor-default [&_summary]:cursor-pointer [&_:where(.lucide)]:size-[18px] [&_:where(.lucide)]:shrink-0 [&_:where(.lucide)]:stroke-[1.85] [&_:where(.button)]:rounded-[10px] [&_:where(.button)]:font-[650] [&_:where(pre,code)]:select-all [&_:where(pre,code)]:whitespace-pre-wrap [&_:where(pre,code)]:wrap-anywhere">
+      <body className="flex min-h-screen min-h-dvh flex-col bg-page font-sans text-sm leading-normal text-ink [&_button]:cursor-pointer [&_button:disabled]:cursor-default [&_summary]:cursor-pointer [&_:where(.lucide)]:size-[18px] [&_:where(.lucide)]:shrink-0 [&_:where(.lucide)]:stroke-[1.85] [&_:where(pre,code)]:select-all [&_:where(pre,code)]:whitespace-pre-wrap [&_:where(pre,code)]:wrap-anywhere">
         <Providers>
           <CookieBanner />
           {children}
+          <LegalLinks />
         </Providers>
       </body>
     </html>

@@ -1,7 +1,6 @@
 import * as ui from "@/app/ui";
 import Link from "next/link";
 import { Brand, ThemeToggle } from "./shared";
-import { LegalLinks } from "./Cookies";
 
 export default function Legal({ page }: { page: string }) {
   const operator =
@@ -81,7 +80,7 @@ export default function Legal({ page }: { page: string }) {
             <h2 className={ui.heading}>Ce date folosim și de ce</h2>
             <p className="text-dim">
               Pentru acces și imprimare prelucrăm numele de utilizator, emailul,
-              datele de autentificare, preferințele, fișierele PDF, numele
+              datele de autentificare, preferințele, fișierele încărcate, numele
               documentelor, imprimanta, opțiunile, ora și starea lucrărilor.
               Temeiul este furnizarea serviciului solicitat, în măsura în care
               datele sunt necesare executării contractului (art. 6 alin. 1 lit.
@@ -113,11 +112,13 @@ export default function Legal({ page }: { page: string }) {
             </p>
             <h2 className={ui.heading}>Durata păstrării</h2>
             <p className="text-dim">
-              PrintHub păstrează datele contului până la ștergere și documentele
-              cu istoricul lor până la eliminarea individuală, curățarea manuală
-              sau ștergerea contului. Prune și Wipe acționează la cerere.
-              Istoricul separat al imprimantei, lucrările IPP externe și
-              eventualele copii de siguranță depind de regulile operatorului.
+              La previzualizare sau imprimare, conversia folosește fișiere
+              temporare pe serverul PrintHub, eliminate la încheierea
+              conversiei. PrintHub păstrează datele contului până la ștergere și
+              documentele cu istoricul lor până la eliminarea individuală,
+              curățarea manuală sau ștergerea contului. Prune și Wipe acționează
+              la cerere. Istoricul separat al imprimantei, lucrările IPP externe
+              și eventualele copii de siguranță depind de regulile operatorului.
             </p>
             <h2 className={ui.heading}>Drepturile tale</h2>
             <p className="text-dim">
@@ -159,7 +160,6 @@ export default function Legal({ page }: { page: string }) {
           </>
         )}
       </div>
-      <LegalLinks />
       <Link href="/" className={ui.link}>
         Înapoi la PrintHub
       </Link>

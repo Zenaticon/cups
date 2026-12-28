@@ -3,6 +3,8 @@ import * as ui from "@/app/ui";
 import { useState } from "react";
 import { Button } from "@heroui/react";
 import { Files, Trash2 } from "lucide-react";
+import { ChoiceField } from "../Controls";
+import { printingNow, waitForPrint } from "@/lib/job-state";
 import { Panel } from "../shared";
 import { call } from "@/lib/panel-client";
 import type { Job } from "@/lib/model";
@@ -62,7 +64,7 @@ export default function DocumentCleanup({
           <h2 className={ui.heading}>Ștergere documente</h2>
           <p className="text-dim">
             Elimină definitiv documentele tale și lucrările asociate din
-            PrintHub și CUPS.
+            PrintHub și CUPS. {own.some(printingNow) && waitForPrint}
           </p>
         </div>
       </div>
@@ -74,21 +76,21 @@ export default function DocumentCleanup({
           </p>
         </div>
         <div className={ui.actions}>
-          <select
-            className={ui.select}
-            aria-label="Perioada de păstrare"
-            value={days}
-            onChange={(e) => setDays(Number(e.target.value))}
-          >
-            {[1, 7, 30, 60, 90].map((d) => (
-              <option key={d} value={d}>
-                {d === 1 ? "1 zi" : d + " zile"}
-              </option>
-            ))}
-          </select>
+          <div className="w-32">
+            <ChoiceField
+              hideLabel
+              label="Perioada de păstrare"
+              value={String(days)}
+              onChange={(v) => setDays(Number(v))}
+              items={[1, 7, 30, 60, 90].map((d) => ({
+                label: d === 1 ? "1 zi" : d + " zile",
+                value: String(d),
+              }))}
+            />
+          </div>
           <Button
             variant="danger-soft"
-            isDisabled={busy || !old.length}
+            isDisabled={busy || !old.length || old.some(printingNow)}
             onPress={() => open("prune")}
           >
             Prune
@@ -102,7 +104,7 @@ export default function DocumentCleanup({
         </div>
         <Button
           variant="danger"
-          isDisabled={busy || !own.length}
+          isDisabled={busy || !own.length || own.some(printingNow)}
           onPress={() => open("wipe")}
         >
           <Trash2 />
@@ -127,8 +129,8 @@ export default function DocumentCleanup({
         >
           <div className={ui.fields}>
             <p className="text-dim">
-              Documente vizate · {affected.length}. Operația este permanentă și
-              anulează inclusiv lucrările active vizate.
+              Documente vizate · {affected.length}. Operația este permanentă.{" "}
+              {affected.some(printingNow) && waitForPrint}
             </p>
             {error && (
               <p className={ui.alert} role="alert">
@@ -144,7 +146,9 @@ export default function DocumentCleanup({
                 Înapoi
               </Button>
               <Button
-                isDisabled={busy || !affected.length}
+                isDisabled={
+                  busy || !affected.length || affected.some(printingNow)
+                }
                 variant="danger"
                 onPress={() => void remove()}
               >

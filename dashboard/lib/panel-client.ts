@@ -15,7 +15,8 @@ export async function call<T>(
     window.location.replace("/login");
     throw Error("Sesiune expirată.");
   }
-  if (res.ok && action === "preview") return (await res.blob()) as T;
+  if (res.ok && (action === "preview" || action === "convert"))
+    return (await res.blob()) as T;
   const result = await res.json();
   if (!res.ok) throw Error(result.error || "Operația a eșuat.");
   return result;

@@ -2,8 +2,10 @@ import "server-only";
 import { spawn } from "node:child_process";
 import type { DatabaseSync } from "node:sqlite";
 import { randomUUID, createHash } from "node:crypto";
+import { maxUploadMB } from "./formats";
 import { dimensions, pageIndices } from "./paper";
 import { preferences, primary, permits } from "./preferences";
+import { printingNow, waitForPrint } from "./job-state";
 import { observe } from "./notifications";
 import { PDFDocument, PageSizes, StandardFonts } from "pdf-lib";
 import type { Viewer } from "./server";
@@ -71,7 +73,8 @@ export function bridge<T>(
         return resolve(buffer as T);
       try {
         const data = JSON.parse(buffer.toString("utf8"));
-        if (data.error) reject(new Problem(data.error, 422));
+        if (data.error)
+          reject(new Problem(data.error, data.conflict ? 409 : 422));
         else resolve(data);
       } catch {
         reject(new Problem("Răspuns CUPS nevalid.", 502));
@@ -189,25 +192,15 @@ export async function purgeDocuments(
       const ids = new Map(docs.map((d) => [d.cups, tag(String(d.id))]));
       const matchesOwner = (j: CupsJob) => ids.get(j.cups) === j.title;
       const live = await bridge<Live>("snapshot");
-      const jobs = live.jobs
-        .filter(matchesOwner)
-        .map(({ cups, title, uuid, created }) => ({
-          cups,
-          title,
-          uuid,
-          created,
-        }));
-      // Keep requests within the bridge's line limit. Each job is checked again by CUPS ID and UUID.
+      if (live.jobs.some((j) => matchesOwner(j) && printingNow(j)))
+        throw new Problem(waitForPrint, 409);
+      // Query every archived ID directly, including jobs omitted from Get-Jobs.
+      const jobs = docs.map((d) => ({
+        cups: d.cups,
+        title: tag(String(d.id)),
+      }));
       for (let i = 0; i < jobs.length; i += 50)
         await bridge("purge", { jobs: jobs.slice(i, i + 50) });
-      if (
-        jobs.length &&
-        (await bridge<Live>("snapshot")).jobs.some(matchesOwner)
-      )
-        throw new Problem(
-          "Nu am putut șterge toate lucrările din CUPS. Reîncearcă.",
-          502,
-        );
     }
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -272,8 +265,22 @@ export async function snapshot(db: DatabaseSync, user: Viewer) {
     };
   });
   if (user.admin)
-    for (const j of byId.values())
-      jobs.push({ ...j, owner: null, id: externalId(j), external: true });
+    for (const j of byId.values()) {
+      const orphan =
+        j.author === "admin" &&
+        /^PrintHub-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(j.title);
+      jobs.push({
+        ...j,
+        owner: null,
+        id: externalId(j),
+        external: !orphan,
+        ...(orphan && {
+          title: "Lucrare PrintHub #" + j.cups,
+          author: "Cont neidentificat",
+          source: "PrintHub",
+        }),
+      });
+    }
   return {
     ...live,
     primary: primary(prefs, live.printers, live.primary),
@@ -289,7 +296,12 @@ export async function snapshot(db: DatabaseSync, user: Viewer) {
 
 export async function normalize(input: Uint8Array, params: Form = {}) {
   try {
-    const buf = Buffer.from(input);
+    // pdf-lib's JPEG decoder starts at byte zero of the underlying ArrayBuffer.
+    // Small Node Buffers may share a larger pool at a nonzero offset.
+    const buf =
+      input.byteOffset === 0 && input.byteLength === input.buffer.byteLength
+        ? Buffer.from(input.buffer)
+        : Buffer.from(Uint8Array.from(input).buffer);
     if (buf.subarray(0, 5).toString() === "%PDF-") {
       const file = await PDFDocument.load(buf, { updateMetadata: false });
       if (!file.getPageCount()) throw new Error();
@@ -302,7 +314,7 @@ export async function normalize(input: Uint8Array, params: Form = {}) {
       for (const page of await selection.copyPages(file, range))
         selection.addPage(page);
       const subset = await selection.save();
-      if (subset.length > 20 * MB) throw new Error();
+      if (subset.length > maxUploadMB * MB) throw new Error();
       return subset;
     }
     const doc = await PDFDocument.create();
@@ -330,13 +342,13 @@ export async function normalize(input: Uint8Array, params: Form = {}) {
       y: (page.getHeight() - height) / 2,
     });
     const result = await doc.save();
-    if (result.length > 20 * MB) throw new Error();
+    if (result.length > maxUploadMB * MB) throw new Error();
     return result;
   } catch (e) {
     if (e instanceof Error && e.message.startsWith("Interval invalid"))
       throw new Problem(e.message);
     throw new Problem(
-      "Document indisponibil sau format neacceptat. Folosește un PDF neprotejat, JPEG sau PNG de maximum 20 MB.",
+      "Document indisponibil. Verifică fișierul și elimină protecția cu parolă.",
       422,
     );
   }
@@ -464,6 +476,17 @@ export async function jobAction(
   const { jobs } = await bridge<Live>("snapshot");
   const j = jobs.find((j) => (doc ? matches(doc, j) : externalId(j) === id));
   if (!j && (!doc || action !== "delete")) notFound();
+  if (action === "delete") {
+    if (j && printingNow(j)) throw new Problem(waitForPrint, 409);
+    const item = doc ? { cups: doc.cups, title: tag(doc.id) } : j!;
+    await bridge("purge", { jobs: [item] });
+    if (doc)
+      db.prepare("DELETE FROM documents WHERE id=? AND owner=?").run(
+        id,
+        doc.owner,
+      );
+    return {};
+  }
   if (j) {
     if (action === "preview") {
       const data = await bridge<Buffer | { gone: boolean }>("document", j);
@@ -474,12 +497,7 @@ export async function jobAction(
       action === "reprint" ? "restart" : action,
       j,
     );
-    if (res.gone && action !== "delete") notFound();
+    if (res.gone) notFound();
   }
-  if (doc && action === "delete")
-    db.prepare("DELETE FROM documents WHERE id=? AND owner=?").run(
-      id,
-      doc.owner,
-    );
   return {};
 }

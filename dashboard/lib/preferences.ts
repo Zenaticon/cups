@@ -1,3 +1,4 @@
+import { allEvents, type PrinterEvent } from "./events";
 import type { DatabaseSync } from "node:sqlite";
 import type { Printer } from "./model";
 export type Prefs = {
@@ -5,6 +6,8 @@ export type Prefs = {
   allowed: string[] | null;
   browser: boolean;
   emailAlert: boolean;
+  browserEvents: PrinterEvent[];
+  emailEvents: PrinterEvent[];
 };
 export function preferences(db: DatabaseSync, id: string): Prefs {
   const p = db.prepare("SELECT * FROM preferences WHERE uid=?").get(id);
@@ -13,6 +16,10 @@ export function preferences(db: DatabaseSync, id: string): Prefs {
     allowed: p?.allowed ? JSON.parse(String(p.allowed)) : null,
     browser: !!p?.browser,
     emailAlert: !!p?.emailAlert,
+    browserEvents: p?.browserEvents
+      ? JSON.parse(String(p.browserEvents))
+      : allEvents,
+    emailEvents: p?.emailEvents ? JSON.parse(String(p.emailEvents)) : allEvents,
   };
 }
 export function permits(p: Prefs, name: string) {
@@ -40,6 +47,10 @@ export function schema(db: DatabaseSync) {
       "INSERT OR IGNORE INTO preferences(uid,legacy) SELECT id,1 FROM user; INSERT INTO config VALUES('verification','required')",
     );
   }
+  const prefs = db.prepare("PRAGMA table_info(preferences)").all();
+  for (const key of ["browserEvents", "emailEvents"])
+    if (!prefs.some((c) => c.name === key))
+      db.exec("ALTER TABLE preferences ADD COLUMN " + key + " TEXT");
   const columns = db.prepare("PRAGMA table_info(documents)").all();
   if (!columns.some((c) => c.name === "pages"))
     db.exec("ALTER TABLE documents ADD COLUMN pages INTEGER");

@@ -3,6 +3,7 @@ import { generateVAPIDKeys, sendNotification } from "web-push";
 import { z } from "zod";
 import type { DatabaseSync } from "node:sqlite";
 import type { Printer } from "./model";
+import { wantsAlert } from "./events";
 import { preferences, primary } from "./preferences";
 import { mail, canMail } from "./mail";
 
@@ -59,7 +60,7 @@ export async function observe(
   printers: Printer[],
   system: string | null,
 ) {
-  const changed = new Map<string, string>();
+  const changed = new Map<string, { previous: string; state: string }>();
   for (const p of printers) {
     const old = db
       .prepare("SELECT value FROM status_cache WHERE printer=?")
@@ -70,7 +71,7 @@ export async function observe(
       p.name,
       state,
     );
-    if (old) changed.set(p.name, state);
+    if (old) changed.set(p.name, { previous: String(old.value), state });
   }
   if (!changed.size) return;
   const users = db
@@ -83,20 +84,26 @@ export async function observe(
     const prefs = preferences(db, id);
     const name = primary(prefs, printers, system);
     if (!name || !changed.has(name)) continue;
-    const body = name + " · " + changed.get(name);
-    if (prefs.emailAlert && user.emailVerified && canMail) {
+    const { previous, state } = changed.get(name)!;
+    const body = name + " · " + state;
+    if (
+      prefs.emailAlert &&
+      user.emailVerified &&
+      canMail &&
+      wantsAlert(prefs.emailEvents, previous, state)
+    ) {
       try {
         await mail(String(user.email), {
           kind: "printer",
           printer: name,
-          status: changed.get(name)!,
+          status: state,
           url: new URL("/imprimante", process.env.BETTER_AUTH_URL).href,
         });
       } catch {
         console.error("Eroare notificare SMTP");
       }
     }
-    if (prefs.browser)
+    if (prefs.browser && wantsAlert(prefs.browserEvents, previous, state))
       for (const item of db
         .prepare("SELECT sub,endpoint FROM subscriptions WHERE uid=?")
         .all(id)) {

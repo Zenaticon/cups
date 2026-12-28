@@ -16,6 +16,8 @@ import { auth } from "@/lib/client";
 import type { Viewer } from "@/lib/server";
 import { call } from "@/lib/panel-client";
 import DocumentCleanup from "./DocumentCleanup";
+import UploadSettings from "./UploadSettings";
+import { printingNow } from "@/lib/job-state";
 import { Profile, Alerts, DeleteAccount, PreferenceSwitch } from "./Profile";
 import type { Snapshot } from "@/lib/model";
 import { Code, Panel, Password } from "../shared";
@@ -114,6 +116,9 @@ export default function Account({
         </Chip>
       </section>
       <Profile user={user} mail={snapshot.mail} />
+      {user.admin && (
+        <UploadSettings policy={snapshot.uploads} refresh={refresh} />
+      )}
       <Alerts user={user} snapshot={snapshot} refresh={refresh} />
       {user.admin && (
         <section className={`${ui.box} ${ui.setting}`}>
@@ -198,7 +203,14 @@ export default function Account({
         jobs={snapshot.jobs}
         refresh={refresh}
       />
-      {!user.admin && <DeleteAccount user={user} />}
+      {!user.admin && (
+        <DeleteAccount
+          user={user}
+          blocked={snapshot.jobs.some(
+            (j) => j.owner === user.id && printingNow(j),
+          )}
+        />
+      )}
       {mode && (
         <Panel
           close={close}

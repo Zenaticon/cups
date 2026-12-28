@@ -1,8 +1,13 @@
 "use client";
+import { defaultUploads } from "@/lib/formats";
+import { allEvents, wantsAlert } from "@/lib/events";
+import { printingNow, waitForPrint } from "@/lib/job-state";
+import PageSkeleton from "./PageSkeleton";
+import { ChoiceField, CheckField } from "../Controls";
 import * as ui from "@/app/ui";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Button, Input, Spinner, Chip } from "@heroui/react";
+import { Button, Input, Spinner, Skeleton, Chip } from "@heroui/react";
 import {
   LayoutDashboard,
   Printer,
@@ -20,7 +25,6 @@ import {
   Settings2,
   Star,
   Trash2,
-  Search,
   ArrowRight,
   Eye,
   RotateCw,
@@ -42,7 +46,6 @@ import type { Viewer } from "@/lib/server";
 import { call } from "@/lib/panel-client";
 import { localAlerts, localPrinter, notifyLocal } from "@/lib/browser-alerts";
 import JobStats from "./JobStats";
-import { LegalLinks } from "../Cookies";
 import { commands, states, nameOf, time, size } from "@/lib/display";
 import Users from "./Users";
 import PdfPreview from "./PdfPreview";
@@ -88,6 +91,7 @@ const labels: Record<string, string> = {
 const inQueue = (j: Job) => j.state >= 3 && j.state < 7;
 const empty: Snapshot = {
   printers: [],
+  uploads: defaultUploads,
   jobs: [],
   primary: null,
   signup: false,
@@ -97,6 +101,8 @@ const empty: Snapshot = {
   members: [],
   prefs: {
     primaryName: null,
+    emailEvents: allEvents,
+    browserEvents: allEvents,
     allowed: null,
     browser: false,
     emailAlert: false,
@@ -146,7 +152,7 @@ export default function Dashboard({
         if (
           printer &&
           previous?.name === printer.name &&
-          previous.state !== printer.state
+          wantsAlert(latest.prefs.browserEvents, previous.state, printer.state)
         ) {
           void notifyLocal(printer).catch(() =>
             setError("Verifică permisiunea pentru notificări în browser."),
@@ -260,6 +266,8 @@ export default function Dashboard({
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fields = Object.fromEntries(new FormData(e.currentTarget));
+    if (fields["print-color-mode"] === "default")
+      delete fields["print-color-mode"];
     if (modal === "print" && file && !invalid)
       void run(
         "print",
@@ -284,6 +292,9 @@ export default function Dashboard({
   const primary = data.printers.find((p) => p.name === data.primary);
   const others = data.printers.filter((p) => p.name !== data.primary);
   const manage = data.printers.find((p) => p.name === chosen);
+  const deleteBlocked =
+    modal === "delete" &&
+    data.jobs.some((j) => j.id === selected?.id && printingNow(j));
   const selectedAuthor =
     tab === 2 && user.admin
       ? (author ?? (data.jobs.some((j) => j.owner === user.id) ? user.id : ""))
@@ -313,7 +324,7 @@ export default function Dashboard({
         isIconOnly
         variant="ghost"
         size="sm"
-        isDisabled={busy}
+        isDisabled={busy || (action === "delete" && printingNow(j))}
         aria-label={title}
         className={action === "delete" ? "hover:text-[#e44d61]" : ""}
         onPress={() => {
@@ -363,9 +374,11 @@ export default function Dashboard({
             {user.admin && p.message && <p className="text-dim">{p.message}</p>}
             <div className={ui.actions}>
               <Button
-                className={ui.subtle}
+                variant="secondary"
                 size="sm"
-                isDisabled={busy || !p.accepting}
+                isDisabled={
+                  busy || !p.accepting || !data.uploads.formats.length
+                }
                 onPress={() => openPrint(p.name)}
               >
                 <FilePlus2 />
@@ -373,7 +386,7 @@ export default function Dashboard({
               </Button>
               {user.admin && (
                 <Button
-                  className={ui.subtle}
+                  variant="secondary"
                   size="sm"
                   isDisabled={busy}
                   onPress={() => send(paused ? "start" : "stop")}
@@ -387,7 +400,7 @@ export default function Dashboard({
                 p.name !== data.prefs.primaryName && (
                   <Button
                     size="sm"
-                    className={ui.subtle}
+                    variant="secondary"
                     isDisabled={busy}
                     onPress={() => send("defaultPrinter")}
                   >
@@ -398,7 +411,7 @@ export default function Dashboard({
               {user.admin && tab === 1 && (
                 <Button
                   size="sm"
-                  className={ui.subtle}
+                  variant="secondary"
                   isDisabled={busy}
                   onPress={() => send("test")}
                 >
@@ -516,7 +529,7 @@ export default function Dashboard({
     },
   ];
   return (
-    <div data-panel="" className="min-h-dvh bg-page text-ink">
+    <div data-panel="" className="peer flex-1 bg-page text-ink">
       <aside className="flex items-center justify-between bg-[#12192e] px-4 py-3 text-white panel:fixed panel:inset-y-0 panel:left-0 panel:w-[193px] panel:flex-col panel:items-stretch panel:justify-start panel:px-2.5 panel:py-[26px] panel:[&>div:first-child]:px-2.5 roomy:w-[235px] roomy:px-[18px] roomy:pt-8 roomy:pb-5">
         <Brand />
         <nav className="fixed inset-x-0 bottom-0 z-10 grid auto-cols-fr grid-flow-col gap-1 bg-[#12192e] px-1 pt-2 pb-[calc(8px+env(safe-area-inset-bottom))] panel:static panel:mt-[58px] panel:grid-flow-row panel:gap-[7px] panel:p-0">
@@ -561,7 +574,7 @@ export default function Dashboard({
           </Button>
         </div>
       </aside>
-      <main className="px-4 pt-6 pb-[114px] panel:ml-[193px] panel:px-[3vw] panel:py-[30px] roomy:ml-[235px] roomy:px-[5vw] roomy:pt-10 roomy:pb-[70px]">
+      <main className="px-4 pt-6 pb-7 panel:ml-[193px] panel:px-[3vw] panel:py-[30px] roomy:ml-[235px] roomy:px-[5vw] roomy:pt-10 roomy:pb-8">
         <div className="mx-auto grid max-w-[1170px] grid-cols-1 gap-4 panel:gap-[19px]">
           <header
             className={
@@ -570,16 +583,16 @@ export default function Dashboard({
             }
           >
             <div>
-              <small className="flex items-center gap-[9px] text-xs font-semibold text-dim">
-                <span
-                  className={`ml-1 size-[7px] rounded-full ring-4 ring-[#21aa7219] ${offline ? "bg-[#e55555]" : "bg-[#21aa72]"}`}
-                />
-                {offline
-                  ? "Deconectat"
-                  : loading
-                    ? "Conectare…"
-                    : "CUPS conectat"}
-              </small>
+              {loading ? (
+                <Skeleton className="mb-1 h-3.5 w-28 rounded-md" />
+              ) : (
+                <small className="flex items-center gap-[9px] text-xs font-semibold text-dim">
+                  <span
+                    className={`ml-1 size-[7px] rounded-full ring-4 ring-[#21aa7219] ${offline ? "bg-[#e55555]" : "bg-[#21aa72]"}`}
+                  />
+                  {offline ? "Deconectat" : "CUPS conectat"}
+                </small>
+              )}
               <h1 className={ui.title}>{tabs[tab].title}</h1>
             </div>
             <div className={ui.actions}>
@@ -600,7 +613,6 @@ export default function Dashboard({
               (tab === 1 ||
                 (!loading && !data.printers.length && tab === 0)) ? (
                 <Button
-                  className={ui.primary}
                   isDisabled={busy || !!offline}
                   onPress={() => void run("discover")}
                 >
@@ -610,8 +622,9 @@ export default function Dashboard({
               ) : (
                 tab < 3 && (
                   <Button
-                    className={ui.primary}
-                    isDisabled={!data.printers.length}
+                    isDisabled={
+                      !data.printers.length || !data.uploads.formats.length
+                    }
                     onPress={() => openPrint()}
                   >
                     <Plus />
@@ -626,6 +639,11 @@ export default function Dashboard({
               {offline}
             </p>
           )}
+          {!loading && !offline && tab < 3 && !data.uploads.formats.length && (
+            <p className={ui.alert}>
+              Administratorul a dezactivat încărcarea documentelor.
+            </p>
+          )}
           {!modal && alert}
           {notice && (
             <p
@@ -637,9 +655,7 @@ export default function Dashboard({
             </p>
           )}
           {loading ? (
-            <div className={ui.empty}>
-              <Spinner aria-label="Se încarcă" />
-            </div>
+            <PageSkeleton path={path} />
           ) : (
             <>
               {path === "utilizatori" && user.admin && (
@@ -755,7 +771,9 @@ export default function Dashboard({
                                   variant="ghost"
                                   aria-label={"Imprimă pe " + p.name}
                                   isIconOnly
-                                  isDisabled={!p.accepting}
+                                  isDisabled={
+                                    !p.accepting || !data.uploads.formats.length
+                                  }
                                   onPress={() => openPrint(p.name)}
                                 >
                                   <Printer />
@@ -801,66 +819,66 @@ export default function Dashboard({
                     ) : (
                       <div className={ui.actions}>
                         {user.admin && (
-                          <label className="flex items-center gap-2 text-[13px] whitespace-nowrap text-dim [&_select]:min-w-[110px] [&_select]:max-w-[155px] panel:[&_select]:max-w-[165px]">
-                            Trimis de
-                            <select
-                              className={ui.select}
-                              aria-label="Trimis de"
-                              value={selectedAuthor}
-                              onChange={(e) => {
-                                setAuthor(e.target.value);
-                                setPage(0);
-                              }}
-                            >
-                              <option value="">All</option>
-                              {data.members.map((u) => (
-                                <option key={u.id} value={u.id}>
-                                  {u.username}
-                                </option>
-                              ))}
-                              {[
-                                ...new Set(
-                                  data.jobs
-                                    .filter((j) => j.external)
-                                    .map((j) => j.author),
-                                ),
-                              ].map((a) => (
-                                <option key={a} value={"external:" + a}>
-                                  {a} · CUPS
-                                </option>
-                              ))}
-                            </select>
-                          </label>
+                          <div className="flex items-center gap-2 text-sm text-dim">
+                            <span>Trimis de</span>
+                            <div className="w-40">
+                              <ChoiceField
+                                label="Trimis de"
+                                hideLabel
+                                value={selectedAuthor || "all"}
+                                onChange={(v) => {
+                                  setAuthor(v === "all" ? "" : v);
+                                  setPage(0);
+                                }}
+                                items={[
+                                  { value: "all", label: "All" },
+                                  ...data.members.map((u) => ({
+                                    value: u.id,
+                                    label: u.username,
+                                  })),
+                                  ...[
+                                    ...new Set(
+                                      data.jobs
+                                        .filter((j) => !j.owner)
+                                        .map((j) => j.author),
+                                    ),
+                                  ].map((a) => ({
+                                    value: "external:" + a,
+                                    label: a + " · CUPS",
+                                  })),
+                                ]}
+                              />
+                            </div>
+                          </div>
                         )}
-                        <select
-                          className={ui.select + " max-panel:max-w-[155px]"}
-                          aria-label="Filtrează după stare"
-                          value={status}
-                          onChange={(e) => {
-                            setStatus(e.target.value);
-                            setPage(0);
-                          }}
-                        >
-                          <option value="">Toate stările</option>
-                          <option value="active">Active</option>
-                          <option value="9">Finalizate</option>
-                          <option value="7">Anulate</option>
-                          <option value="8">Eșuate</option>
-                        </select>
-                        <div
-                          className={`${ui.select} flex max-w-full items-center gap-2.5 focus-within:outline-2 focus-within:outline-[#6378ff66] [&_input]:w-[150px] [&_input]:min-w-0 [&_input]:outline-none`}
-                        >
-                          <Search />
-                          <input
-                            aria-label="Caută"
-                            placeholder="Caută document…"
-                            value={search}
-                            onChange={(e) => {
-                              setSearch(e.target.value);
+                        <div className="w-44">
+                          <ChoiceField
+                            hideLabel
+                            label="Filtrează după stare"
+                            value={status || "all"}
+                            onChange={(v) => {
+                              setStatus(v === "all" ? "" : v);
                               setPage(0);
                             }}
+                            items={[
+                              { value: "all", label: "Toate stările" },
+                              { value: "active", label: "Active" },
+                              { value: "9", label: "Finalizate" },
+                              { value: "7", label: "Anulate" },
+                              { value: "8", label: "Eșuate" },
+                            ]}
                           />
                         </div>
+                        <Input
+                          aria-label="Caută"
+                          type="search"
+                          placeholder="Caută document…"
+                          value={search}
+                          onChange={(e) => {
+                            setSearch(e.target.value);
+                            setPage(0);
+                          }}
+                        />
                       </div>
                     )}
                   </div>
@@ -1023,7 +1041,6 @@ export default function Dashboard({
               )}
             </>
           )}
-          <LegalLinks />
         </div>
       </main>
       {manage && modal === "manage" && (
@@ -1068,7 +1085,9 @@ export default function Dashboard({
             <strong>{selected.title}</strong>
             <p className="text-dim">
               {modal === "delete"
-                ? "Lucrarea și fișierul păstrat vor fi eliminate definitiv."
+                ? deleteBlocked
+                  ? waitForPrint
+                  : "Lucrarea și fișierul păstrat vor fi eliminate definitiv."
                 : modal === "cancel"
                   ? "Imprimarea va fi oprită."
                   : selected.printer + " · Se vor folosi setările inițiale."}
@@ -1078,7 +1097,7 @@ export default function Dashboard({
                 Înapoi
               </Button>
               <Button
-                isDisabled={busy}
+                isDisabled={busy || deleteBlocked}
                 variant={modal === "delete" ? "danger" : "primary"}
                 onPress={() => void run(modal, { id: selected.id })}
               >
@@ -1106,6 +1125,7 @@ export default function Dashboard({
                 file={file}
                 choose={setFile}
                 url={url}
+                policy={data.uploads}
                 printers={data.printers}
                 chosen={chosen}
                 setInvalid={setInvalid}
@@ -1120,16 +1140,16 @@ export default function Dashboard({
                   </p>
                 ) : (
                   <>
-                    <label className={ui.label}>
-                      Dispozitiv
-                      <select className={ui.select} name="uri" required>
-                        {discovery.devices.map((d) => (
-                          <option key={d.uri} value={d.uri}>
-                            {d.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <ChoiceField
+                      label="Dispozitiv"
+                      name="uri"
+                      required
+                      initial={discovery.devices[0]?.uri}
+                      items={discovery.devices.map((d) => ({
+                        value: d.uri,
+                        label: d.name,
+                      }))}
+                    />
                     <label className={ui.label}>
                       Nume coadă
                       <Input
@@ -1149,31 +1169,22 @@ export default function Dashboard({
                         placeholder="De exemplu, Canon G2000"
                       />
                     </label>
-                    <label className={ui.label}>
-                      Driver
-                      <select
-                        className={ui.select}
-                        name="driver"
-                        required
-                        key={filter}
-                        defaultValue=""
-                      >
-                        <option value="">Selectează driverul</option>
-                        {models.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <ChoiceField
+                      label="Driver"
+                      name="driver"
+                      required
+                      key={filter}
+                      placeholder="Selectează driverul"
+                      items={models.map((m) => ({
+                        value: m.id,
+                        label: m.name,
+                      }))}
+                    />
                     <small className="block text-xs text-dim">
                       Maximum 150 de rezultate. Restrânge căutarea pentru
                       modelul dorit.
                     </small>
-                    <label className={ui.share}>
-                      <input name="shared" type="checkbox" /> Partajează în
-                      rețea
-                    </label>
+                    <CheckField name="shared" label="Partajează în rețea" />
                   </>
                 )}
               </>
@@ -1182,20 +1193,16 @@ export default function Dashboard({
               <>
                 <p className="text-dim">{chosen}</p>
                 {Object.entries(settings).map(([k, setting]) => (
-                  <label className={ui.label} key={k}>
-                    {labels[k] || k}
-                    <select
-                      className={ui.select}
-                      name={k}
-                      defaultValue={setting.value}
-                    >
-                      {setting.choices.map((o) => (
-                        <option value={o.value} key={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <ChoiceField
+                    label={labels[k] || k}
+                    key={k}
+                    name={k}
+                    initial={setting.value}
+                    items={setting.choices.map((o) => ({
+                      value: o.value,
+                      label: o.label,
+                    }))}
+                  />
                 ))}
                 {!Object.keys(settings).length && (
                   <p className="text-dim">
@@ -1210,11 +1217,13 @@ export default function Dashboard({
               </Button>
               <Button
                 type="submit"
-                className={ui.primary}
+
                 isDisabled={
                   busy ||
                   (modal === "print" &&
-                    (!file || invalid || file.size > 20971520)) ||
+                    (!file ||
+                      invalid ||
+                      file.size > data.uploads.maxMB * 1024 * 1024)) ||
                   (modal === "add" && !discovery?.devices.length) ||
                   (modal === "options" && !Object.keys(settings).length)
                 }

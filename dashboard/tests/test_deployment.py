@@ -51,6 +51,18 @@ class RemoteBuild(unittest.TestCase):
                 self.assertEqual(usb["target"], usb["source"])
                 self.assertTrue(usb["read_only"])
 
+    def test_private_converter_has_no_access_to_accounts_or_cups(self):
+        services = compose("pi")["services"]
+        converter = services["converter"]
+        self.assertEqual(converter["network_mode"], "none")
+        self.assertTrue(converter["read_only"])
+        self.assertFalse(converter.get("ports"))
+        self.assertFalse(converter.get("environment"))
+        socket, = converter["volumes"]
+        self.assertEqual(socket["source"], "convert-runtime")
+        self.assertTrue(any(v["source"] == socket["source"] and v["read_only"]
+                            for v in services["printhub"]["volumes"]))
+
     def test_same_runtime_without_local_builds(self):
         original = compose("coolify")
         pi = compose("pi")

@@ -3675,6 +3675,20 @@ cancel_job(cupsd_client_t  *con,	/* I - Client connection */
   }
 
  /*
+  * PrintHub uses the local admin connection. Check at the point of purge
+  * too, since an idle queue can start a job after Get-Job-Attributes.
+  * A separate Cancel-Job without purge is still allowed.
+  */
+
+  if (purge == CUPSD_JOB_PURGE && !strcmp(username, "admin") &&
+      httpAddrGetFamily(httpGetAddress(con->http)) == AF_LOCAL &&
+      (job->state_value == IPP_JSTATE_PROCESSING || job->state_value == IPP_JSTATE_STOPPED))
+  {
+    send_ipp_status(con, IPP_STATUS_ERROR_NOT_POSSIBLE, _("Job #%d is still printing."), jobid);
+    return;
+  }
+
+ /*
   * See if the job is already completed, canceled, or aborted; if so,
   * we can't cancel...
   */

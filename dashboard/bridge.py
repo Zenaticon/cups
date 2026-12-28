@@ -74,6 +74,44 @@ def settings(c, name):
         os.unlink(path)
 
 
+class JobConflict(Exception):
+    pass
+
+
+def find_job(c, item):
+    try:
+        attrs = c.getJobAttributes(item["cups"], requested_attributes=FIELDS)
+    except cups.IPPError as e:
+        if e.args[0] in (cups.IPP_NOT_FOUND, cups.IPP_GONE):
+            return None
+        raise
+    # Native IPP jobs must also match UUID and creation time. PrintHub's
+    # generated title already contains the unique document ID.
+    actual = job(item["cups"], attrs)
+    if any(actual[k] != item[k] for k in ("title", "uuid", "created") if k in item):
+        return None
+    return attrs
+
+
+def purge(c, items):
+    for item in items:
+        attrs = find_job(c, item)
+        if attrs is None:
+            continue
+        if attrs.get("job-state") not in (3, 4, 7, 8, 9):
+            raise JobConflict("Așteaptă finalizarea imprimării înainte de ștergere.")
+        try:
+            c.cancelJob(item["cups"], purge_job=True)
+        except cups.IPPError as e:
+            if e.args[0] == cups.IPP_NOT_POSSIBLE:
+                raise JobConflict("Lucrarea nu poate fi ștearsă acum. Reîncearcă după imprimare.")
+            if e.args[0] not in (cups.IPP_NOT_FOUND, cups.IPP_GONE):
+                raise
+        if find_job(c, item) is not None:
+            raise JobConflict("CUPS nu a confirmat ștergerea. Reîncearcă în câteva secunde.")
+    return {}
+
+
 def execute(c, data):
     action = data["action"]
     name = data.get("printer")
@@ -102,23 +140,14 @@ def execute(c, data):
         return dict(printers=[device(n, p, devices) for n, p in printers.items()], primary=c.getDefault(),
                     jobs=[job(k, j) for k, j in jobs.items()])
     if action == "purge":
-        for item in data["jobs"]:
-            execute(c, {**item, "action": "delete"})
-        return {}
-    if action in ("cancel", "delete", "hold", "release", "restart", "document"):
+        return purge(c, data["jobs"])
+    if action in ("cancel", "hold", "release", "restart", "document"):
         key = data["cups"]
-        try:
-            attrs = c.getJobAttributes(key, requested_attributes=FIELDS)
-        except cups.IPPError as e:
-            if e.args[0] in (cups.IPP_NOT_FOUND, cups.IPP_GONE):
-                return {"gone": True}
-            raise
-        # A scheduler can reuse numeric IDs. Never operate on a replacement job.
-        actual = job(key, attrs)
-        if any(actual[k] != data[k] for k in ("title", "uuid", "created")):
+        attrs = find_job(c, data)
+        if attrs is None:
             return {"gone": True}
-        if action in ("cancel", "delete"):
-            c.cancelJob(key, purge_job=action == "delete")
+        if action == "cancel":
+            c.cancelJob(key, purge_job=False)
         elif action == "restart":
             c.restartJob(key)
         elif action == "document":
@@ -197,6 +226,8 @@ def main():
         result = execute(connection, data)
         if result is not None:
             print(json.dumps(result))
+    except JobConflict as err:
+        print(json.dumps(dict(error=str(err), conflict=True)))
     except (ValueError, KeyError, TypeError) as err:
         print(json.dumps(dict(error=str(err) if isinstance(err, ValueError) else "Date incomplete.")))
     except cups.IPPError as err:

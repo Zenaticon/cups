@@ -4,6 +4,8 @@ import { useState, type FormEvent } from "react";
 import { Button, Chip } from "@heroui/react";
 import { UserPlus, History, Pencil, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { printingNow, waitForPrint } from "@/lib/job-state";
+import { CheckField } from "../Controls";
 import { Panel } from "../shared";
 import { Identity, DeleteDialog } from "./Profile";
 import { call } from "@/lib/panel-client";
@@ -24,6 +26,7 @@ export default function Users({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [info, setInfo] = useState("");
+  const printing = new Set(data.jobs.filter(printingNow).map((j) => j.owner));
   const history = data.jobs.filter((j) => selected && j.owner === selected.id);
   function open(next: string, u?: Member) {
     setError("");
@@ -88,6 +91,14 @@ export default function Users({
               <tr key={u.id}>
                 <td>
                   <strong>{u.username}</strong>
+                  {printing.has(u.id) && (
+                    <small
+                      className="block text-xs text-dim"
+                      title={waitForPrint}
+                    >
+                      Imprimare în curs
+                    </small>
+                  )}
                   {u.admin && (
                     <small className="block text-xs text-dim">
                       Administrator
@@ -139,7 +150,7 @@ export default function Users({
                       className="hover:text-[#e44d61]"
                       aria-label={"Șterge contul " + u.username}
                       isIconOnly
-                      isDisabled={u.admin}
+                      isDisabled={u.admin || printing.has(u.id)}
                       onPress={() => open("delete", u)}
                     >
                       <Trash2 />
@@ -154,6 +165,7 @@ export default function Users({
       {mode === "delete" && selected && (
         <DeleteDialog
           target={selected}
+          blocked={printing.has(selected.id)}
           close={() => show("")}
           after={() => {
             show("");
@@ -196,27 +208,22 @@ export default function Users({
                 ? "O adresă nouă devine activă după verificare."
                 : "Destinatarul va primi un link pentru alegerea parolei, valabil 24 de ore."}
             </small>
-            <fieldset className="grid gap-3 rounded-[14px] border border-line p-3.5 [&_legend]:px-1.5 [&_legend]:font-[650] [&_input]:size-4 [&_input]:shrink-0 [&_input]:accent-accent">
+            <fieldset className="grid gap-3 rounded-[14px] border border-line p-3.5 [&_legend]:px-1.5 [&_legend]:font-[650]">
               <legend>Acces la imprimante</legend>
-              <label className={ui.share}>
-                <input
-                  type="checkbox"
-                  checked={all}
-                  onChange={(e) => setAll(e.target.checked)}
-                />
-                Toate, inclusiv cele adăugate ulterior
-              </label>
+              <CheckField
+                label="Toate, inclusiv cele adăugate ulterior"
+                isSelected={all}
+                onChange={setAll}
+              />
               {!all &&
                 data.printers.map((p) => (
-                  <label key={p.name} className={ui.share}>
-                    <input
-                      type="checkbox"
-                      name="printer"
-                      value={p.name}
-                      defaultChecked={selected?.allowed?.includes(p.name)}
-                    />
-                    {p.name}
-                  </label>
+                  <CheckField
+                    key={p.name}
+                    label={p.name}
+                    name="printer"
+                    value={p.name}
+                    defaultSelected={selected?.allowed?.includes(p.name)}
+                  />
                 ))}
               {!all && (
                 <small className="block text-xs text-dim">

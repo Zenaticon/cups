@@ -246,6 +246,38 @@ test("First session, registration gate, ownership and PDF lifecycle", async () =
   const sample = await admin(panel("test"), { printer });
   const pdf = await admin(panel("preview"), sample);
   assert.equal(pdf.toString("ascii", 0, 5), "%PDF-");
+  assert.equal(initial.uploads.maxMB, 20);
+  assert.ok(initial.uploads.formats.includes("docx"));
+  const restricted = { formats: ["png"], maxMB: 1 };
+  await alice(panel("uploads"), restricted, 403);
+  await admin(panel("uploads"), { ...restricted, maxMB: 0 }, 400);
+  await admin(panel("uploads"), { ...restricted, formats: ["exe"] }, 400);
+  await admin(panel("uploads"), restricted);
+  assert.deepEqual((await alice(panel("snapshot"))).uploads, restricted);
+  for (const title of ["demo.pdf", "demo.png"])
+    await alice(panel("print"), pdf, 422, {
+      "x-document": encodeURIComponent(JSON.stringify({ title, printer })),
+    });
+  await alice(panel("print"), Buffer.alloc(1024 * 1024 + 1), 413, {
+    "x-document": encodeURIComponent(
+      JSON.stringify({ title: "large.png", printer }),
+    ),
+  });
+  await admin(panel("uploads"), initial.uploads);
+  await alice(panel("alertEvents"), { channel: "email", events: ["paper"] });
+  await alice(panel("alertEvents"), {
+    channel: "browser",
+    events: ["connected", "disconnected"],
+  });
+  await alice(
+    panel("alertEvents"),
+    { channel: "browser", events: ["bogus"] },
+    400,
+  );
+  const updated = (await alice(panel("snapshot"))).prefs;
+  assert.deepEqual(updated.emailEvents, ["paper"]);
+  assert.deepEqual(updated.browserEvents, ["connected", "disconnected"]);
+  assert.ok((await bob(panel("snapshot"))).prefs.emailEvents.includes("ready"));
   const job = await alice(panel("print"), pdf, 200, {
     "content-type": "application/pdf",
     "user-agent": "Mozilla/5.0 (Android; Mobile)",

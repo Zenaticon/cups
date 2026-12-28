@@ -40,6 +40,7 @@ export type Member = {
   admin: boolean;
 };
 export type Snapshot = {
+  uploads: import("./formats").UploadPolicy;
   printers: Printer[];
   jobs: Job[];
   primary: string | null;

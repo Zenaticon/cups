@@ -4,7 +4,6 @@ import { useState, type FormEvent } from "react";
 import { Button, Input, Spinner } from "@heroui/react";
 import { ArrowRight, Fingerprint, ShieldCheck } from "lucide-react";
 import { auth } from "@/lib/client";
-import { LegalLinks } from "../Cookies";
 import { ThemeToggle, Brand, Code, Password, PrinterArt } from "../shared";
 
 export default function Login({
@@ -97,7 +96,7 @@ export default function Login({
     }
   }
   return (
-    <div className="min-h-dvh bg-paper panel:grid panel:grid-cols-[46%_54%]">
+    <div className="grid flex-1 bg-paper panel:grid-cols-[46%_54%]">
       <section className="relative hidden flex-col items-start justify-between overflow-hidden bg-[radial-gradient(ellipse_at_74%_40%,#314481_0,transparent_58%),linear-gradient(145deg,#101629,#17244b)] p-[clamp(26px,4.2vw,80px)] text-white panel:flex before:absolute before:inset-0 before:bg-[radial-gradient(circle,#fff4_1px,transparent_1px)] before:bg-size-[22px_22px] before:mask-[linear-gradient(to_bottom,transparent,#0006_35%,#0004_61%,transparent_84%)]">
         <Brand />
         <div className="isolate my-[42px] w-full [&>h2]:mb-[13px] [&>h2]:text-[clamp(25px,2.7vw,46px)] [&>p]:text-[15px] [&>p]:text-[#bfcaeb]">
@@ -113,11 +112,11 @@ export default function Login({
           <ShieldCheck /> Acces securizat
         </div>
       </section>
-      <div className="relative grid min-h-dvh grid-cols-1 place-items-center px-6 pt-[60px] pb-10 max-[391px]:px-4">
+      <div className="relative grid grid-cols-1 place-items-center px-6 pt-[60px] pb-10 max-[391px]:px-4">
         <div className="absolute top-3.5 right-[18px]">
           <ThemeToggle />
         </div>
-        <div className="w-full max-w-[395px] min-w-0 [&>div:first-child]:mb-[52px] panel:[&>div:first-child]:hidden [&_h1]:mb-2.5 [&_h1]:text-[32px] [&_form]:mt-8 [&_form]:gap-5 [&_.input]:h-[46px] [&_.button:not(.button--icon-only)]:w-full [&_.button:not(.button--icon-only)]:h-[46px]">
+        <div className="w-full max-w-[395px] min-w-0 [&>div:first-child]:mb-[52px] panel:[&>div:first-child]:hidden [&_h1]:mb-2.5 [&_h1]:text-[32px] [&_form]:mt-8 [&_form]:gap-5 [&_.button:not(.button--icon-only)]:w-full">
           <Brand />
           {sent ? (
             <div className={ui.fields}>
@@ -257,7 +256,7 @@ export default function Login({
                 )}
                 <Button
                   type="submit"
-                  className={ui.primary}
+
                   isDisabled={busy || (register && !mail)}
                 >
                   {busy ? (
@@ -328,7 +327,6 @@ export default function Login({
               )}
             </>
           )}
-          <LegalLinks />
         </div>
       </div>
     </div>

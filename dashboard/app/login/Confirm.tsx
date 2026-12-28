@@ -2,7 +2,6 @@
 import * as ui from "@/app/ui";
 import { useState, type FormEvent } from "react";
 import { Button } from "@heroui/react";
-import { LegalLinks } from "../Cookies";
 import { Brand, Password } from "../shared";
 
 export default function Confirm({
@@ -36,7 +35,7 @@ export default function Confirm({
     }
   }
   return (
-    <main className="grid min-h-dvh place-items-center p-5">
+    <main className="grid flex-1 place-items-center p-5">
       <section
         className={`${ui.box} ${ui.fields} w-full max-w-[420px] p-[30px]`}
       >
@@ -70,7 +69,6 @@ export default function Confirm({
             Continuă către PrintHub
           </a>
         )}
-        <LegalLinks />
       </section>
     </main>
   );

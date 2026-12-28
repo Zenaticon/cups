@@ -15,3 +15,10 @@ services:
       platforms: [linux/arm64]
       labels:
         org.opencontainers.image.revision: ${PRINTHUB_IMAGE_TAG:?Set PRINTHUB_IMAGE_TAG}
+  converter:
+    image: localhost/printhub/converter:${PRINTHUB_IMAGE_TAG:?Set PRINTHUB_IMAGE_TAG}
+    build:
+      context: ./converter
+      platforms: [linux/arm64]
+      labels:
+        org.opencontainers.image.revision: ${PRINTHUB_IMAGE_TAG:?Set PRINTHUB_IMAGE_TAG}

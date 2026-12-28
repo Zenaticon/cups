@@ -104,3 +104,37 @@ class Hardware(unittest.TestCase):
                          ["clean", "deepclean", "printselftestpage"])
         self.assertIsNone(job_ink({"marker-levels": [78]}))
         self.assertEqual(job_ink({"job-ink-consumption-ml": 0.3}), "0.3 ml")
+
+
+class JobDeletion(unittest.TestCase):
+    target = {"cups": 12, "title": "PrintHub-document"}
+    attrs = {"job-name": target["title"], "job-state": 9}
+
+    def test_purge_rechecks_the_current_cups_job(self):
+        for state in (5, 6):
+            with self.subTest(state=state):
+                scheduler = Mock()
+                scheduler.getJobAttributes.return_value = {**self.attrs, "job-state": state}
+                with self.assertRaises(bridge.JobConflict):
+                    bridge.execute(scheduler, {"action": "purge", "jobs": [self.target]})
+                scheduler.cancelJob.assert_not_called()
+
+    def test_lingering_job_blocks_local_deletion(self):
+        scheduler = Mock()
+        scheduler.getJobAttributes.return_value = self.attrs
+        with self.assertRaises(bridge.JobConflict):
+            bridge.purge(scheduler, [self.target])
+        scheduler.cancelJob.assert_called_once_with(12, purge_job=True)
+
+    def test_reused_id_and_native_job_identity(self):
+        scheduler = Mock()
+        scheduler.getJobAttributes.return_value = {**self.attrs, "job-uuid": "replacement"}
+        bridge.purge(scheduler, [{**self.target, "title": "older"}])
+        bridge.purge(scheduler, [{**self.target, "uuid": "original", "created": 0}])
+        scheduler.cancelJob.assert_not_called()
+
+    def test_completed_and_confirmed_job_can_be_deleted(self):
+        scheduler = Mock()
+        scheduler.getJobAttributes.side_effect = [self.attrs, {"job-name": "replacement"}]
+        bridge.purge(scheduler, [self.target])
+        scheduler.cancelJob.assert_called_once_with(12, purge_job=True)
