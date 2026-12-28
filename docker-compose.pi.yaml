@@ -1,0 +1,71 @@
+# Runtime on coolify-pi. No local builds. See dashboard/README.md.
+services:
+  cups:
+    image: localhost/printhub/cups:${PRINTHUB_IMAGE_TAG:-pi}
+    platform: linux/arm64
+    pull_policy: never
+    restart: unless-stopped
+    ports:
+      - "${PI_LAN_IP:?Set PI_LAN_IP}:631:631"
+    # USB device numbers change at reconnect. Expose only the selected bus,
+    # without granting permission to create additional device nodes.
+    device_cgroup_rules:
+      - "c 189:* rw"
+    cap_drop: [MKNOD]
+    volumes:
+      - type: bind
+        source: /dev/bus/usb/${PRINTER_USB_BUS:-001}
+        target: /dev/bus/usb/${PRINTER_USB_BUS:-001}
+        read_only: true
+        bind:
+          create_host_path: false
+      - cups-config:/etc/cups
+      - cups-logs:/var/log/cups
+      - cups-runtime:/run/cups
+    environment:
+      CUPS_WEB_INTERFACE: "${CUPS_WEB_INTERFACE:-}"
+      CUPS_ADMIN_PASSWORD: "${CUPS_ADMIN_PASSWORD:?Set CUPS_ADMIN_PASSWORD}"
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        test -n "$$CUPS_ADMIN_PASSWORD"
+        printf 'admin:%s\n' "$$CUPS_ADMIN_PASSWORD" | chpasswd
+        unset CUPS_ADMIN_PASSWORD
+        case "$$CUPS_WEB_INTERFACE" in
+          Yes|No)
+            sed -i '/^[[:space:]]*WebInterface[[:space:]]/Id' /etc/cups/cupsd.conf
+            printf '\nWebInterface %s\n' "$$CUPS_WEB_INTERFACE" >> /etc/cups/cupsd.conf
+            ;;
+          "") ;;
+          *) echo 'CUPS_WEB_INTERFACE must be Yes or No' >&2; exit 1 ;;
+        esac
+        /usr/sbin/cupsd -t
+        exec /usr/sbin/cupsd -f
+  printhub:
+    image: localhost/printhub/printhub:${PRINTHUB_IMAGE_TAG:-pi}
+    platform: linux/arm64
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      - cups
+    expose:
+      - "3000"
+    environment:
+      BETTER_AUTH_URL: "${BETTER_AUTH_URL:?Set the public HTTPS URL of PrintHub}"
+      GMAIL_USER: "${GMAIL_USER:-}"
+      GMAIL_APP_PASSWORD: "${GMAIL_APP_PASSWORD:-}"
+      CUPS_ADMIN_PASSWORD: "${CUPS_ADMIN_PASSWORD:?Set CUPS_ADMIN_PASSWORD}"
+      PRINTHUB_SETUP_CODE: "${PRINTHUB_SETUP_CODE:-}"
+      BETTER_AUTH_SECRET: "${BETTER_AUTH_SECRET:-}"
+    volumes:
+      - printhub-data:/app/data
+      - cups-runtime:/run/cups:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+volumes:
+  cups-runtime:
+  printhub-data:
+  cups-config:
+  cups-logs:

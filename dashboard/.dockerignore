@@ -1,6 +1,10 @@
 node_modules
 .next
 .env*
+.npmrc
+.git
+.ssh
+.docker
 *.log
 __pycache__
 data

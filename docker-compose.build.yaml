@@ -1,0 +1,17 @@
+# Build inputs only. Use docker buildx bake, never "compose up" on coolify-build.
+services:
+  cups:
+    image: localhost/printhub/cups:${PRINTHUB_IMAGE_TAG:?Set PRINTHUB_IMAGE_TAG}
+    build:
+      context: .
+      dockerfile: Dockerfile.coolify
+      platforms: [linux/arm64]
+      labels:
+        org.opencontainers.image.revision: ${PRINTHUB_IMAGE_TAG:?Set PRINTHUB_IMAGE_TAG}
+  printhub:
+    image: localhost/printhub/printhub:${PRINTHUB_IMAGE_TAG:?Set PRINTHUB_IMAGE_TAG}
+    build:
+      context: ./dashboard
+      platforms: [linux/arm64]
+      labels:
+        org.opencontainers.image.revision: ${PRINTHUB_IMAGE_TAG:?Set PRINTHUB_IMAGE_TAG}

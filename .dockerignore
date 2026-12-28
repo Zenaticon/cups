@@ -9,7 +9,13 @@
 **/.venv
 **/.classpath
 **/.dockerignore
-**/.env
+**/.env*
+**/.npmrc
+**/.ssh
+**/.docker
+**/*.o
+**/*.a
+**/*.log
 **/.git
 **/.gitignore
 **/.project

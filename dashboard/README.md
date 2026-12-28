@@ -2,9 +2,48 @@
 
 Panou în română pentru serverul CUPS, cu Next.js, HeroUI, Better Auth și SQLite. Serviciul `printhub` folosește clientul pycups prin socketul local al serviciului `cups`. Doar CUPS primește acces la magistrala USB selectată. Panoul nu necesită acces la daemonul Docker.
 
+## Build prin SSH de pe coolify-pi pe coolify-build
+
+`coolify-pi` (ARM64) inițiază conexiunea. `coolify-build` (x86_64) construiește ambele imagini pentru `linux/arm64` cu Docker Buildx. Pi-ul le importă prin SSH. Coolify pornește CUPS și PrintHub pe Pi folosind `/docker-compose.pi.yaml`. Imprimanta, volumele, secretele aplicației și tunelul rămân pe Pi.
+
+### Pregătire
+
+1. În Coolify, păstrează resursa actuală pe **coolify-pi**. Dezactivează **Auto Deploy** pe push pentru a evita o repornire înainte de transfer. [Coolify v4.x](https://github.com/coollabsio/coolify/blob/v4.x/app/Models/Application.php) exclude Docker Compose din `supportsBuildServer()`. Butonul **Redeploy** din acest flux pornește imaginile importate deja.
+2. Pe Pi, verifică accesul din contul de sistem care va rula scriptul. Dacă ai configurat cheia numai în panoul Coolify, verifică separat că SSH funcționează din terminal. Înlocuiește `coolify-build` cu aliasul din `~/.ssh/config` sau cu `utilizator@adresa` în toate comenzile. Verifică amprenta serverului la prima conectare.
+
+   ```sh
+   docker info --format '{{.Architecture}}'
+   ssh coolify-build 'docker buildx inspect --bootstrap'
+   ```
+
+   Pi-ul trebuie să raporteze `aarch64` sau `arm64`. Caută `linux/arm64` în lista `Platforms` de pe builder. Dacă lipsește, instalează suportul QEMU pe Ubuntu pe **coolify-build** și repetă verificarea.
+
+   ```sh
+   sudo apt-get update
+   sudo apt-get install -y qemu-user qemu-user-binfmt
+   docker buildx inspect --bootstrap
+   ```
+
+3. Pe Pi, dintr-o clonă Git a proiectului, rulează scriptul cu acces la același daemon Docker folosit de Coolify. Pentru o clonă nouă poți folosi comenzile de mai jos.
+
+   ```sh
+   git clone --branch master https://github.com/Zenaticon/cups.git
+   cd cups
+   ./scripts/build-pi coolify-build
+   ```
+
+   Scriptul trimite fișierele din commitul `HEAD` prin `git archive`. Păstrează datele sensibile în Coolify și în afara Git. Pe builder, `docker-compose.build.yaml` este citit de Buildx Bake. Scriptul transferă imaginile cu `docker image save` și `docker image load`, verifică arhitectura și commitul ambelor imagini și apoi aplică eticheta `pi`. Prefixul `localhost/printhub` denumește imaginile din Docker local. Nu este necesar un registry.
+4. **După mesajul `Ready on the Pi`**, schimbă **Docker Compose Location** la `/docker-compose.pi.yaml` în aceeași resursă Coolify. Păstrează variabilele și volumele existente. Lasă `PRINTHUB_IMAGE_TAG` nesetat pentru a folosi eticheta `pi`. Salvează și rulează **Redeploy**.
+
+### Actualizări și revenire
+
+Pe Pi, din clona proiectului, rulează `git pull --ff-only && ./scripts/build-pi coolify-build`. După succes, rulează **Redeploy** în Coolify. Dacă buildul sau transferul eșuează, lasă serviciile curente pornite. Fișierul de pe Pi folosește `pull_policy: never` și nu conține secțiuni `build`.
+
+Pentru revenire, identifică o versiune disponibilă pentru ambele servicii cu `docker image ls 'localhost/printhub/*'`. Setează `PRINTHUB_IMAGE_TAG` la acel SHA complet și rulează **Redeploy**. Elimină variabila când vrei să folosești din nou eticheta `pi`. Păstrează suficient spațiu pe ambele sisteme pentru imaginile versiunilor anterioare.
+
 ## Instalare în Coolify
 
-1. Înainte de actualizare, lasă lucrările active să se termine. Păstrează o copie a volumelor `cups-config` și `printhub-data` dacă există. Folosește aceeași resursă Coolify pentru a refolosi volumele. Păstrează calea `/docker-compose.coolify.yaml`. Coada configurată în CUPS rămâne în volum. Lucrările vechi din spool-ul containerului se pot pierde la recreare.
+1. Înainte de actualizare, lasă lucrările active să se termine. Păstrează o copie a volumelor `cups-config` și `printhub-data` dacă există. Folosește aceeași resursă Coolify pentru a refolosi volumele. Folosește `/docker-compose.pi.yaml` după transferul prin SSH sau `/docker-compose.coolify.yaml` pentru build local. Coada configurată în CUPS rămâne în volum. Lucrările vechi din spool-ul containerului se pot pierde la recreare.
 2. Păstrează `PI_LAN_IP` și `CUPS_ADMIN_PASSWORD`. Cu imprimanta pornită, rulează `lsusb` pe Raspberry Pi. Pentru `Bus 001 Device 012` poți lăsa `PRINTER_USB_BUS` nesetat, deoarece valoarea implicită este `001`. Pentru altă magistrală, setează cele trei cifre de după `Bus`, de exemplu `PRINTER_USB_BUS=002`. Vechea variabilă `PRINTER_USB` este ignorată și poate fi eliminată. Setează `BETTER_AUTH_URL` la adresa HTTPS externă exactă, de exemplu `https://print.exemplu.ro`, fără cale. Alege domeniul definitiv înainte de înregistrarea passkey-urilor.
 3. Opțional, setează `PRINTHUB_SETUP_CODE` ca secret temporar, generat cu `openssl rand -hex 24`. Folosește o valoare unică de cel puțin 16 caractere. Dacă lipsește, aplicația generează un cod la prima accesare a paginii de login. Îl poți citi din terminalul containerului **printhub** cu `cat /app/data/setup-code`. Nu îl distribui. După crearea administratorului, codul nu mai permite deschiderea de conturi.
 4. Dacă nu ai setat `BETTER_AUTH_SECRET`, aplicația generează o cheie aleatorie la prima pornire și o păstrează în volumul `printhub-data`. Dacă preferi să o gestionezi în Coolify, setează din prima o valoare distinctă, generată cu `openssl rand -hex 32`. Păstrează cheia stabilă, deoarece protejează inclusiv datele TOTP.
