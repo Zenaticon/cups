@@ -1,0 +1,34 @@
+{
+  "name": "printhub",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build --webpack",
+    "start": "next start",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@better-auth/passkey": "1.7.32",
+    "@fontsource-variable/manrope": "^6.0.0",
+    "@heroui/react": "3.2.9",
+    "@heroui/styles": "3.2.9",
+    "better-auth": "1.7.32",
+    "lucide-react": "^0.577.0",
+    "next": "16.5.3",
+    "pdf-lib": "^1.17.1",
+    "qrcode": "^1.5.4",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.2.0",
+    "@types/node": "^24.0.0",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "prettier": "^3.10.3",
+    "tailwindcss": "^4.2.0",
+    "typescript": "^5.9.0"
+  }
+}

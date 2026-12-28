@@ -1,0 +1,132 @@
+import { server, settings } from "@/lib/server";
+import {
+  Problem,
+  bridge,
+  snapshot,
+  jobAction,
+  normalize,
+  printOptions,
+  submit,
+  testPage,
+} from "@/lib/printing";
+
+export const runtime = "nodejs";
+const headers = { "Cache-Control": "private, no-store" };
+const send = (data: unknown, status = 200) =>
+  Response.json(data, { headers, status });
+async function read(req: Request, max: number) {
+  const reader = req.body?.getReader();
+  if (!reader) throw new Problem("Date lipsă.");
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) {
+      await reader.cancel();
+      throw new Problem("Dimensiune prea mare.", 413);
+    }
+    parts.push(value);
+  }
+  return Buffer.concat(parts);
+}
+
+export async function POST(req: Request) {
+  try {
+    const { db, viewer, origin } = await server();
+    const user = await viewer(req.headers);
+    if (!user) return send({ error: "Autentificare necesară." }, 401);
+    if (
+      req.headers.get("origin") !== origin ||
+      req.headers.get("x-printhub") !== "1"
+    )
+      return send({ error: "Cerere nepermisă." }, 403);
+    const q = new URL(req.url).searchParams;
+    const action = q.get("action") || "";
+    if (action === "snapshot")
+      return send({
+        ...(await snapshot(db, user)),
+        signup: user.admin && settings(db).signup,
+      });
+    if (action === "print") {
+      const params = JSON.parse(
+        decodeURIComponent(req.headers.get("x-document") || "{}"),
+      );
+      const file = await normalize(await read(req, 20 * 1024 * 1024));
+      return send(
+        await submit(
+          db,
+          user,
+          String(params.printer || ""),
+          String(params.title || "Document"),
+          file,
+          printOptions(params),
+        ),
+      );
+    }
+    const data = JSON.parse((await read(req, 32768)).toString());
+    if (!data || typeof data !== "object" || Array.isArray(data))
+      throw new Problem("Date invalide.");
+    if (
+      ["preview", "reprint", "delete", "cancel", "hold", "release"].includes(
+        action,
+      )
+    ) {
+      const result = await jobAction(db, user, action, String(data.id || ""));
+      if (result instanceof Uint8Array)
+        return new Response(new Uint8Array(result), {
+          headers: {
+            ...headers,
+            "Content-Type": "application/pdf",
+            "Content-Disposition": "inline; filename=printhub.pdf",
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
+      return send(result);
+    }
+    if (!user.admin) return send({ error: "Doar pentru administratori." }, 403);
+    if (action === "registration" && typeof data.enabled === "boolean") {
+      db.prepare("UPDATE panel SET signup=? WHERE id=1").run(
+        data.enabled ? 1 : 0,
+      );
+      return send({});
+    }
+    if (action === "test" && typeof data.printer === "string")
+      return send(
+        await submit(
+          db,
+          user,
+          data.printer,
+          "Test PrintHub.pdf",
+          await testPage(data.printer),
+          { copies: "1" },
+        ),
+      );
+    if (
+      [
+        "stop",
+        "start",
+        "primary",
+        "reject",
+        "accept",
+        "remove",
+        "share",
+        "discover",
+        "add",
+        "options",
+        "defaults",
+      ].includes(action)
+    )
+      return send(await bridge(action, data));
+    throw new Problem("Operație necunoscută.");
+  } catch (e) {
+    if (e instanceof Problem) return send({ error: e.message }, e.status);
+    if (e instanceof SyntaxError) return send({ error: "Date invalide." }, 400);
+    console.error(
+      "Panel request failed:",
+      e instanceof Error ? e.name : "unknown",
+    );
+    return send({ error: "Operația nu a putut fi finalizată." }, 500);
+  }
+}

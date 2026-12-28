@@ -11,7 +11,9 @@ services:
     volumes:
       - cups-config:/etc/cups
       - cups-logs:/var/log/cups
+      - cups-runtime:/run/cups
     environment:
+      CUPS_WEB_INTERFACE: "${CUPS_WEB_INTERFACE:-}"
       CUPS_ADMIN_PASSWORD: "${CUPS_ADMIN_PASSWORD:?Set CUPS_ADMIN_PASSWORD}"
     command:
       - /bin/sh
@@ -20,8 +22,37 @@ services:
         test -n "$$CUPS_ADMIN_PASSWORD"
         printf 'admin:%s\n' "$$CUPS_ADMIN_PASSWORD" | chpasswd
         unset CUPS_ADMIN_PASSWORD
+        case "$$CUPS_WEB_INTERFACE" in
+          Yes|No)
+            sed -i '/^[[:space:]]*WebInterface[[:space:]]/Id' /etc/cups/cupsd.conf
+            printf '\nWebInterface %s\n' "$$CUPS_WEB_INTERFACE" >> /etc/cups/cupsd.conf
+            ;;
+          "") ;;
+          *) echo 'CUPS_WEB_INTERFACE must be Yes or No' >&2; exit 1 ;;
+        esac
         /usr/sbin/cupsd -t
         exec /usr/sbin/cupsd -f
+  printhub:
+    build:
+      context: ./dashboard
+    restart: unless-stopped
+    depends_on:
+      - cups
+    expose:
+      - "3000"
+    environment:
+      BETTER_AUTH_URL: "${BETTER_AUTH_URL:?Set the public HTTPS URL of PrintHub}"
+      CUPS_ADMIN_PASSWORD: "${CUPS_ADMIN_PASSWORD:?Set CUPS_ADMIN_PASSWORD}"
+      PRINTHUB_SETUP_CODE: "${PRINTHUB_SETUP_CODE:-}"
+      BETTER_AUTH_SECRET: "${BETTER_AUTH_SECRET:-}"
+    volumes:
+      - printhub-data:/app/data
+      - cups-runtime:/run/cups:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
 volumes:
+  cups-runtime:
+  printhub-data:
   cups-config:
   cups-logs:
