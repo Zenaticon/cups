@@ -1,9 +1,11 @@
 "use client";
+import * as ui from "@/app/ui";
 import { useState, type FormEvent } from "react";
 import { Button, Input, Spinner } from "@heroui/react";
 import { ArrowRight, Fingerprint, ShieldCheck } from "lucide-react";
 import { auth } from "@/lib/client";
-import { Brand, Code, Password, PrinterArt } from "../shared";
+import { LegalLinks } from "../Cookies";
+import { ThemeToggle, Brand, Code, Password, PrinterArt } from "../shared";
 
 export default function Login({
   setup,
@@ -95,52 +97,62 @@ export default function Login({
     }
   }
   return (
-    <div className="login">
-      <section className="poster">
+    <div className="min-h-dvh bg-paper panel:grid panel:grid-cols-[46%_54%]">
+      <section className="relative hidden flex-col items-start justify-between overflow-hidden bg-[radial-gradient(ellipse_at_74%_40%,#314481_0,transparent_58%),linear-gradient(145deg,#101629,#17244b)] p-[clamp(26px,4.2vw,80px)] text-white panel:flex before:absolute before:inset-0 before:bg-[radial-gradient(circle,#fff4_1px,transparent_1px)] before:bg-size-[22px_22px] before:mask-[linear-gradient(to_bottom,transparent,#0006_35%,#0004_61%,transparent_84%)]">
         <Brand />
-        <div className="visual">
-          <div className="orbit">
+        <div className="isolate my-[42px] w-full [&>h2]:mb-[13px] [&>h2]:text-[clamp(25px,2.7vw,46px)] [&>p]:text-[15px] [&>p]:text-[#bfcaeb]">
+          <div className="relative mx-auto mb-[46px] grid aspect-square w-[min(78%,400px)] place-items-center rounded-full border border-[#ffffff24] bg-[#869cff0c] shadow-[0_0_0_40px_#dce5ff07,0_0_0_80px_#dce5ff05] before:absolute before:top-[19%] before:left-[8%] before:size-2.5 before:rounded-full before:bg-[#a4f3e5] before:shadow-[0_0_0_6px_#adfdf21e] after:absolute after:top-[73%] after:left-[92.5%] after:size-2.5 after:rounded-full after:bg-[#8294fe] after:shadow-[0_0_0_6px_#8294fe29] [&>svg]:w-[98%] [&>svg]:-rotate-7 [&>svg]:drop-shadow-[0_26px_20px_#0004]">
             <PrinterArt />
           </div>
-          <h2>De la fișier la hârtie.</h2>
-          <p>Imprimantele, documentele și istoricul tău într-un singur loc.</p>
+          <h2 className={ui.heading}>De la fișier la hârtie.</h2>
+          <p className="text-dim">
+            Imprimantele, documentele și istoricul tău într-un singur loc.
+          </p>
         </div>
-        <div className="login-foot">
+        <div className="flex items-center gap-2.5 text-[13px] text-[#bfcaeb]">
           <ShieldCheck /> Acces securizat
         </div>
       </section>
-      <div className="login-main">
-        <div className="login-box">
+      <div className="relative grid min-h-dvh grid-cols-1 place-items-center px-6 pt-[60px] pb-10 max-[391px]:px-4">
+        <div className="absolute top-3.5 right-[18px]">
+          <ThemeToggle />
+        </div>
+        <div className="w-full max-w-[395px] min-w-0 [&>div:first-child]:mb-[52px] panel:[&>div:first-child]:hidden [&_h1]:mb-2.5 [&_h1]:text-[32px] [&_form]:mt-8 [&_form]:gap-5 [&_.input]:h-[46px] [&_.button:not(.button--icon-only)]:w-full [&_.button:not(.button--icon-only)]:h-[46px]">
           <Brand />
           {sent ? (
-            <div className="fields">
-              <h1>Verifică emailul</h1>
-              <p>
+            <div className={ui.fields}>
+              <h1 className={ui.title}>Verifică emailul</h1>
+              <p className="text-dim">
                 Dacă adresa este înregistrată, vei primi un link de confirmare.
                 După verificare, conectează-te cu parola aleasă.
               </p>
-              <a className="link" href="/login">
+              <a className={ui.link} href="/login">
                 Înapoi la conectare
               </a>
             </div>
           ) : resend ? (
-            <form className="fields" onSubmit={submit}>
-              <h1>Confirmă adresa</h1>
-              <label>
+            <form className={ui.fields} onSubmit={submit}>
+              <h1 className={ui.title}>Confirmă adresa</h1>
+              <label className={ui.label}>
                 Email
-                <Input name="email" type="email" required />
+                <Input
+                  className={ui.input}
+                  name="email"
+                  type="email"
+                  required
+                />
               </label>
-              {error && <p className="alert">{error}</p>}
+              {error && <p className={ui.alert}>{error}</p>}
               <Button type="submit" isDisabled={busy}>
                 Retrimite linkul
               </Button>
-              <a className="link" href="/login">
+              <a className={ui.link} href="/login">
                 Înapoi
               </a>
             </form>
           ) : (
             <>
-              <h1>
+              <h1 className={ui.title}>
                 {setup
                   ? "Configurează PrintHub"
                   : verify
@@ -149,7 +161,7 @@ export default function Login({
                       ? "Creează un cont"
                       : "Bine ai revenit"}
               </h1>
-              <p>
+              <p className="text-dim">
                 {setup
                   ? "Primul cont va administra această instalare."
                   : verify
@@ -161,16 +173,17 @@ export default function Login({
                       : "Conectează-te pentru a gestiona imprimările."}
               </p>
               {setup && !mail && (
-                <p className="alert">
+                <p className={ui.alert}>
                   Configurează GMAIL_USER și GMAIL_APP_PASSWORD în Coolify
                   înainte de înregistrare.
                 </p>
               )}
-              <form key={mode} className="fields" onSubmit={submit}>
+              <form key={mode} className={ui.fields} onSubmit={submit}>
                 {setup && (
-                  <label>
+                  <label className={ui.label}>
                     Cod de configurare
                     <Input
+                      className={ui.input}
                       name="setup"
                       type="password"
                       autoComplete="off"
@@ -181,9 +194,10 @@ export default function Login({
                 {mode === "totp" ? (
                   <Code />
                 ) : verify ? (
-                  <label>
+                  <label className={ui.label}>
                     Cod de rezervă
                     <Input
+                      className={ui.input}
                       name="code"
 
                       autoComplete="one-time-code"
@@ -195,9 +209,10 @@ export default function Login({
                   <>
                     {register ? (
                       <>
-                        <label>
+                        <label className={ui.label}>
                           Nume utilizator
                           <Input
+                            className={ui.input}
                             name="username"
                             required
                             minLength={3}
@@ -205,9 +220,10 @@ export default function Login({
                             autoComplete="username"
                           />
                         </label>
-                        <label>
+                        <label className={ui.label}>
                           Email
                           <Input
+                            className={ui.input}
                             name="email"
                             type="email"
                             autoComplete="email"
@@ -216,9 +232,10 @@ export default function Login({
                         </label>
                       </>
                     ) : (
-                      <label>
+                      <label className={ui.label}>
                         Email sau nume de utilizator
                         <Input
+                          className={ui.input}
                           name="identity"
                           autoComplete="username webauthn"
                           required
@@ -234,13 +251,13 @@ export default function Login({
                   </>
                 )}
                 {error && (
-                  <p role="alert" className="alert">
+                  <p role="alert" className={ui.alert}>
                     {error}
                   </p>
                 )}
                 <Button
                   type="submit"
-                  className="primary"
+                  className={ui.primary}
                   isDisabled={busy || (register && !mail)}
                 >
                   {busy ? (
@@ -256,7 +273,9 @@ export default function Login({
                 </Button>
                 {mode === "login" && (
                   <>
-                    <div className="divider">sau</div>
+                    <div className="flex items-center gap-3 text-xs text-dim before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
+                      sau
+                    </div>
                     <Button
                       type="button"
                       variant="outline"
@@ -270,7 +289,7 @@ export default function Login({
                 )}
               </form>
               {verify ? (
-                <div className="split">
+                <div className="mt-6 flex items-center justify-between gap-2.5 [&_button]:font-bold [&_button]:text-action">
                   <button
                     onClick={() =>
                       change(mode === "totp" ? "recovery" : "totp")
@@ -285,7 +304,7 @@ export default function Login({
               ) : (
                 !setup &&
                 signup && (
-                  <p className="switch-mode">
+                  <p className={ui.switchMode}>
                     {register ? "Ai deja un cont?" : "Nu ai cont?"}{" "}
                     <button
                       onClick={() => change(register ? "login" : "register")}
@@ -296,7 +315,7 @@ export default function Login({
                 )
               )}
               {mode === "login" && mail && (
-                <p className="switch-mode">
+                <p className={ui.switchMode}>
                   <button
                     onClick={() => {
                       setResend(true);
@@ -309,6 +328,7 @@ export default function Login({
               )}
             </>
           )}
+          <LegalLinks />
         </div>
       </div>
     </div>

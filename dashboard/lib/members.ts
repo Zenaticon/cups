@@ -37,6 +37,8 @@ const profile = z.object({
   email: z.string().trim().email().max(254).toLowerCase(),
 });
 export const userActions = [
+  "prune",
+  "wipe",
   "profile",
   "deleteAccount",
   "adminEdit",
@@ -54,6 +56,17 @@ export async function account(
   const { db, auth, origin } = await server();
   if (!user.admin && ["adminEdit", "invite"].includes(action))
     throw new Problem("Acces interzis.", 403);
+  if (action === "prune" || action === "wipe") {
+    if (data.confirm !== true || "id" in data || "owner" in data)
+      throw new Problem("Confirmă ștergerea propriilor documente.");
+    if (action === "wipe") return purgeDocuments(db, user.id, "wipe");
+    if (
+      typeof data.days !== "number" ||
+      ![1, 7, 30, 60, 90].includes(data.days)
+    )
+      throw new Problem("Perioadă invalidă.");
+    return purgeDocuments(db, user.id, data.days);
+  }
   if (action === "defaultPrinter") {
     const name = String(data.printer);
     const p = preferences(db, user.id);
@@ -76,9 +89,12 @@ export async function account(
     return { message: "Verifică linkul primit prin email." };
   }
   if (action === "preferences") {
+    if (typeof data.enabled !== "boolean")
+      throw new Problem("Setare invalidă.");
     if (data.channel === "browser") {
-      if (data.enabled === true) subscribe(db, user.id, data.subscription);
-      else db.prepare("DELETE FROM subscriptions WHERE uid=?").run(user.id);
+      if (data.enabled === true) {
+        if (data.localOnly !== true) subscribe(db, user.id, data.subscription);
+      } else db.prepare("DELETE FROM subscriptions WHERE uid=?").run(user.id);
     } else if (data.channel === "email") {
       if (data.enabled && (!user.emailVerified || !canMail))
         throw new Problem("Verifică adresa și configurarea Gmail SMTP.");
@@ -109,7 +125,7 @@ export async function account(
     } catch {
       throw new Problem("Parola curentă este incorectă.", 403);
     }
-    await purgeDocuments(db, id);
+    await purgeDocuments(db, id, "account");
     return {};
   }
   const parsed = profile.safeParse(data);

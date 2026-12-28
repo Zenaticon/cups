@@ -1,10 +1,26 @@
 "use client";
+import * as ui from "@/app/ui";
 import { Button, Input, InputOTP, REGEXP_ONLY_DIGITS } from "@heroui/react";
-import { Eye, EyeOff, X } from "lucide-react";
+import { useTheme } from "next-themes";
+import { Eye, EyeOff, X, Sun, Moon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+export function ThemeToggle() {
+  const { resolvedTheme, setTheme } = useTheme();
+  return (
+    <Button
+      variant="ghost"
+      isIconOnly
+      aria-label="Schimbă tema"
+      onPress={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+    >
+      <Sun className="hidden dark:block" />
+      <Moon className="dark:hidden" />
+    </Button>
+  );
+}
 export function Brand() {
   return (
-    <div className="brand">
+    <div className="flex items-center gap-2.5 text-[22px] leading-tight font-[780] tracking-[-0.04em] roomy:text-[25px]">
       <svg viewBox="0 0 42 42" width="38" height="38" aria-hidden="true">
         <rect width="42" height="42" rx="12" fill="#5465ff" />
         <path d="M9 15 21 9l12 6-12 6z" fill="#fff" />
@@ -24,10 +40,11 @@ export function Password({
 }) {
   const [show, set] = useState(false);
   return (
-    <label>
+    <label className={ui.label}>
       {label}
-      <div className="password">
+      <div className="relative [&>.button]:absolute [&>.button]:top-1/2 [&>.button]:right-[5px] [&>.button]:-translate-y-1/2 [&>.button]:text-dim [&>.input]:pr-12">
         <Input
+          className={ui.input}
           name="password"
           type={show ? "text" : "password"}
           autoComplete={create ? "new-password" : "current-password"}
@@ -67,13 +84,20 @@ export function Panel({
   }, []);
   return (
     <dialog
-      className={wide ? "wide" : ""}
+      className={
+        ui.box +
+        " m-auto max-h-[92dvh] overflow-auto p-6 wrap-anywhere text-ink backdrop:bg-[#10141c65] backdrop:backdrop-blur-[4px] max-[391px]:p-4 [&_h2]:max-w-[calc(100%-60px)] " +
+        (wide ? "w-[min(900px,96vw)]" : "w-[min(510px,94vw)]")
+      }
       ref={ref}
       aria-label={title}
-      onCancel={close}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
     >
-      <div className="row">
-        <h2>{title}</h2>
+      <div className={ui.row}>
+        <h2 className={ui.heading}>{title}</h2>
         <Button variant="ghost" isIconOnly aria-label="Închide" onPress={close}>
           <X />
         </Button>
@@ -85,7 +109,7 @@ export function Panel({
 
 export function PrinterArt() {
   return (
-    <svg className="art" viewBox="0 0 340 251" aria-hidden="true">
+    <svg className="block" viewBox="0 0 340 251" aria-hidden="true">
       <defs>
         <linearGradient id="top" x2="0.05" y2="1">
           <stop stopColor="#727f99" />
@@ -177,9 +201,10 @@ export function PrinterArt() {
 
 export function Code() {
   return (
-    <div className="otp">
-      <p>Cod de 6 cifre</p>
+    <div className="w-full min-w-0 [&>p]:mb-2.5 [&_[data-input-otp-container]]:w-full [&_[data-input-otp-container]]:min-w-0">
+      <p className="text-dim">Cod de 6 cifre</p>
       <InputOTP
+        className="w-full min-w-0"
         aria-label="Cod de 6 cifre"
         name="code"
         autoComplete="one-time-code"
@@ -190,15 +215,23 @@ export function Code() {
         required
         autoFocus
       >
-        <InputOTP.Group>
+        <InputOTP.Group className="min-w-0 flex-1">
           {[0, 1, 2].map((i) => (
-            <InputOTP.Slot key={i} index={i} />
+            <InputOTP.Slot
+              className="h-[46px] min-w-0 flex-1"
+              key={i}
+              index={i}
+            />
           ))}
         </InputOTP.Group>
         <InputOTP.Separator />
-        <InputOTP.Group>
+        <InputOTP.Group className="min-w-0 flex-1">
           {[3, 4, 5].map((i) => (
-            <InputOTP.Slot key={i} index={i} />
+            <InputOTP.Slot
+              className="h-[46px] min-w-0 flex-1"
+              key={i}
+              index={i}
+            />
           ))}
         </InputOTP.Group>
       </InputOTP>

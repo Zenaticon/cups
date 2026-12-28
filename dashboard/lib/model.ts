@@ -24,6 +24,9 @@ export type Job = {
   message: string;
   external: boolean;
   pages: number | null;
+  source: string;
+  copies: number;
+  impressions: number | null;
   bytes: number;
   ink: string | null;
 };

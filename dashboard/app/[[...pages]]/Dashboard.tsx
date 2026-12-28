@@ -1,4 +1,5 @@
 "use client";
+import * as ui from "@/app/ui";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Button, Input, Spinner, Chip } from "@heroui/react";
@@ -11,8 +12,6 @@ import {
   CircleCheck,
   Layers3,
   LogOut,
-  Moon,
-  Sun,
   RefreshCw,
   Play,
   Pause,
@@ -31,7 +30,7 @@ import {
   FilePlus2,
 } from "lucide-react";
 import { auth } from "@/lib/client";
-import { Brand, Panel, PrinterArt } from "../shared";
+import { Brand, ThemeToggle, Panel, PrinterArt } from "../shared";
 import type {
   Printer as Device,
   Job,
@@ -41,9 +40,12 @@ import type {
 } from "@/lib/model";
 import type { Viewer } from "@/lib/server";
 import { call } from "@/lib/panel-client";
-import { useTheme } from "next-themes";
+import { localAlerts, localPrinter, notifyLocal } from "@/lib/browser-alerts";
+import JobStats from "./JobStats";
+import { LegalLinks } from "../Cookies";
 import { commands, states, nameOf, time, size } from "@/lib/display";
 import Users from "./Users";
+import PdfPreview from "./PdfPreview";
 import PrintFields from "./PrintFields";
 import Account from "./Account";
 
@@ -66,13 +68,14 @@ const tabs = [
     text: "Lucrări",
     Icon: ListOrdered,
   },
-  { path: "cont", title: "Cont și securitate", text: "Setări", Icon: Settings },
+
   {
     path: "utilizatori",
     title: "Utilizatori",
     text: "Utilizatori",
     Icon: UsersRound,
   },
+  { path: "cont", title: "Cont și securitate", text: "Setări", Icon: Settings },
 ];
 const labels: Record<string, string> = {
   PageSize: "Format hârtie",
@@ -110,7 +113,7 @@ export default function Dashboard({
   const tab = tabs.findIndex((t) => t.path === path);
   const [data, setData] = useState<Snapshot>(empty),
     [loading, setLoading] = useState(true);
-  const { theme, setTheme } = useTheme();
+  const lastPrinter = useRef<ReturnType<typeof localPrinter>>(undefined);
   const [author, setAuthor] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
   const [search, setSearch] = useState(""),
@@ -138,6 +141,18 @@ export default function Dashboard({
       const latest = await call<Snapshot>("snapshot");
       if (id === sequence.current) {
         setData(latest);
+        const printer = localPrinter(user.id, latest);
+        const previous = lastPrinter.current;
+        if (
+          printer &&
+          previous?.name === printer.name &&
+          previous.state !== printer.state
+        ) {
+          void notifyLocal(printer).catch(() =>
+            setError("Verifică permisiunea pentru notificări în browser."),
+          );
+        }
+        lastPrinter.current = printer;
         setOffline(
           latest.offline
             ? "CUPS nu răspunde. Stările afișate pot fi vechi."
@@ -156,7 +171,11 @@ export default function Dashboard({
   useEffect(() => {
     void refresh();
     const update = () => {
-      if (!document.hidden && !fetching.current) void refresh();
+      if (
+        (!document.hidden || (lastPrinter.current && localAlerts(user.id))) &&
+        !fetching.current
+      )
+        void refresh();
     };
     const timer = setInterval(update, 12000);
     document.addEventListener("visibilitychange", update);
@@ -250,7 +269,7 @@ export default function Dashboard({
       void run("defaults", { printer: chosen, settings: fields });
   }
   const alert = error ? (
-    <p role="alert" className="alert">
+    <p role="alert" className={ui.alert}>
       {error}
     </p>
   ) : null;
@@ -293,7 +312,7 @@ export default function Dashboard({
         size="sm"
         isDisabled={busy}
         aria-label={title}
-        className={action === "delete" ? "remove" : ""}
+        className={action === "delete" ? "hover:text-[#e44d61]" : ""}
         onPress={() => {
           setSelected(j);
           setError("");
@@ -310,16 +329,12 @@ export default function Dashboard({
     const paused = p.state === 5;
     const send = (a: string) => void run(a, { printer: p.name });
     return (
-      <section className="box device" key={p.name}>
+      <section className={ui.box} key={p.name}>
         <div
-          className={
-            tab === 1 && p.name === data.primary
-              ? "feature default-printer"
-              : "feature"
-          }
+          className={`relative flex items-center justify-between overflow-hidden rounded-[18px] bg-[radial-gradient(circle_at_82%_55%,#8998fc28,transparent_31%),linear-gradient(105deg,transparent_40%,var(--color-tint))] p-4 panel:py-[15px] panel:pr-[6%] panel:pl-7 [&>svg]:w-[30%] [&>svg]:max-w-[236px] [&>svg]:shrink-0 [&>svg]:-rotate-4 max-panel:[&>svg]:absolute max-panel:[&>svg]:top-[18px] max-panel:[&>svg]:right-[9px] max-panel:[&>svg]:w-[22%] ${tab === 1 && p.name === data.primary ? "rounded-br-none" : ""}`}
         >
-          <div className="details">
-            <div className="actions">
+          <div className="min-w-0 py-2.5 wrap-anywhere [&_h2]:mt-3 [&_h2]:mb-[5px] [&_h2]:max-w-3/4 [&_h2]:text-[19px] panel:[&_h2]:max-w-none panel:[&_h2]:text-2xl [&_p]:text-xs panel:[&_p]:text-[13px] [&>div:last-child]:mt-[18px]">
+            <div className={ui.actions}>
               <Chip
                 size="sm"
                 variant="soft"
@@ -333,17 +348,19 @@ export default function Dashboard({
               >
                 {offline ? "Stare necunoscută" : p.status}
               </Chip>
-              {data.primary === p.name && <small>Implicită</small>}
+              {data.primary === p.name && (
+                <small className="block text-xs text-dim">Implicită</small>
+              )}
             </div>
-            <h2>{nameOf(p)}</h2>
-            <p>
+            <h2 className={ui.heading}>{nameOf(p)}</h2>
+            <p className="text-dim">
               {p.connection} · {p.shared ? "Partajată" : "Locală"} ·{" "}
               {p.accepting ? "Acceptă lucrări" : "Coadă închisă"}
             </p>
-            {user.admin && p.message && <p>{p.message}</p>}
-            <div className="actions">
+            {user.admin && p.message && <p className="text-dim">{p.message}</p>}
+            <div className={ui.actions}>
               <Button
-                className="subtle"
+                className={ui.subtle}
                 size="sm"
                 isDisabled={busy || !p.accepting}
                 onPress={() => openPrint(p.name)}
@@ -353,7 +370,7 @@ export default function Dashboard({
               </Button>
               {user.admin && (
                 <Button
-                  className="subtle"
+                  className={ui.subtle}
                   size="sm"
                   isDisabled={busy}
                   onPress={() => send(paused ? "start" : "stop")}
@@ -367,7 +384,7 @@ export default function Dashboard({
                 p.name !== data.prefs.primaryName && (
                   <Button
                     size="sm"
-                    className="subtle"
+                    className={ui.subtle}
                     isDisabled={busy}
                     onPress={() => send("defaultPrinter")}
                   >
@@ -378,7 +395,7 @@ export default function Dashboard({
               {user.admin && tab === 1 && (
                 <Button
                   size="sm"
-                  className="subtle"
+                  className={ui.subtle}
                   isDisabled={busy}
                   onPress={() => send("test")}
                 >
@@ -391,11 +408,11 @@ export default function Dashboard({
           <PrinterArt />
         </div>
         {tab === 1 && user.admin && (
-          <div className="manage">
-            <p>
+          <div className="border-t border-line p-4 panel:px-7 panel:py-5 [&_p]:text-[13px] [&>div]:mt-[18px]">
+            <p className="text-dim">
               {p.model} · {p.name}
             </p>
-            <div className="actions">
+            <div className={ui.actions}>
               <Button
                 size="sm"
                 variant="secondary"
@@ -443,7 +460,7 @@ export default function Dashboard({
               </Button>
             </div>
             {p.commands.length > 0 && (
-              <div className="actions">
+              <div className={ui.actions}>
                 <strong>Mentenanță</strong>
                 {p.commands.map((command) => (
                   <Button
@@ -476,22 +493,38 @@ export default function Dashboard({
       )
       .slice(0, 150) || [];
   const metrics = [
-    { label: "Imprimante", count: data.printers.length, Icon: Printer },
-    { label: "Lucrări active", count: active.length, Icon: Layers3 },
-    { label: "Trimise azi", count: today, Icon: CircleCheck },
+    {
+      label: "Imprimante",
+      count: data.printers.length,
+      Icon: Printer,
+      color: "bg-tint text-action",
+    },
+    {
+      label: "Lucrări active",
+      count: active.length,
+      Icon: Layers3,
+      color: "bg-[#ea98241c] text-[#cb7513]",
+    },
+    {
+      label: "Trimise azi",
+      count: today,
+      Icon: CircleCheck,
+      color: "bg-[#0fa87119] text-[#139265]",
+    },
   ];
   return (
-    <div className="shell">
-      <aside>
+    <div data-panel="" className="min-h-dvh bg-page text-ink">
+      <aside className="flex items-center justify-between bg-[#12192e] px-4 py-3 text-white panel:fixed panel:inset-y-0 panel:left-0 panel:w-[193px] panel:flex-col panel:items-stretch panel:justify-start panel:px-2.5 panel:py-[26px] panel:[&>div:first-child]:px-2.5 roomy:w-[235px] roomy:px-[18px] roomy:pt-8 roomy:pb-5">
         <Brand />
-        <nav>
+        <nav className="fixed inset-x-0 bottom-0 z-10 grid auto-cols-fr grid-flow-col gap-1 bg-[#12192e] px-1 pt-2 pb-[calc(8px+env(safe-area-inset-bottom))] panel:static panel:mt-[58px] panel:grid-flow-row panel:gap-[7px] panel:p-0">
           {tabs
             .filter((t) => user.admin || t.path !== "utilizatori")
             .map(({ path, text, Icon }, i) => (
               <Link
-                key={i}
+                key={path}
+                className="flex flex-col items-center justify-center gap-1 rounded-[11px] px-0.5 py-2 text-[11px] font-[580] text-[#aeb8d3] hover:bg-[#ffffff09] aria-[current=page]:bg-[#4b59e5] aria-[current=page]:text-white aria-[current=page]:shadow-[0_4px_12px_#080f2b40] max-[391px]:text-[10px] panel:flex-row panel:justify-start panel:gap-[13px] panel:px-[15px] panel:py-[13px] panel:text-sm [&_b]:ml-auto [&_b]:text-xs max-panel:[&_b]:hidden"
                 href={"/" + path}
-                aria-current={tab === i ? "page" : undefined}
+                aria-current={tabs[tab].path === path ? "page" : undefined}
               >
                 <Icon />
                 <span>{text}</span>
@@ -499,12 +532,17 @@ export default function Dashboard({
               </Link>
             ))}
         </nav>
-        <div className="account">
-          <Link href="/cont" className="account-link">
-            <div className="avatar">{user.username[0].toUpperCase()}</div>
+        <div className="flex items-center gap-[5px] text-[13px] font-[580] text-white panel:mt-auto panel:justify-between panel:border-t panel:border-[#ffffff1a] panel:pt-[21px] panel:pl-1.5 [&>.button]:text-[#c4cce1] [&_small]:text-[#9ba7c7]">
+          <Link
+            href="/cont"
+            className="hidden min-w-0 items-center gap-2.5 panel:flex max-roomy:[&>div:first-child]:hidden [&>div:last-child]:min-w-0 [&_strong]:block [&_strong]:truncate"
+          >
+            <div className={ui.avatar}>{user.username[0].toUpperCase()}</div>
             <div>
               <strong>{user.username}</strong>
-              <small>{user.admin ? "Administrator" : "Utilizator"}</small>
+              <small className="block text-xs text-dim">
+                {user.admin ? "Administrator" : "Utilizator"}
+              </small>
             </div>
           </Link>
           <Button
@@ -520,21 +558,28 @@ export default function Dashboard({
           </Button>
         </div>
       </aside>
-      <main>
-        <div className="wrap">
-          <header className="row">
+      <main className="px-4 pt-6 pb-[114px] panel:ml-[193px] panel:px-[3vw] panel:py-[30px] roomy:ml-[235px] roomy:px-[5vw] roomy:pt-10 roomy:pb-[70px]">
+        <div className="mx-auto grid max-w-[1170px] grid-cols-1 gap-4 panel:gap-[19px]">
+          <header
+            className={
+              ui.row +
+              " [&>div:last-child]:ml-auto [&>div:last-child]:justify-end max-[391px]:[&>div:last-child]:gap-1"
+            }
+          >
             <div>
-              <small className="eyebrow">
-                <span className={offline ? "led bad" : "led"} />
+              <small className="flex items-center gap-[9px] text-xs font-semibold text-dim">
+                <span
+                  className={`ml-1 size-[7px] rounded-full ring-4 ring-[#21aa7219] ${offline ? "bg-[#e55555]" : "bg-[#21aa72]"}`}
+                />
                 {offline
                   ? "Deconectat"
                   : loading
                     ? "Conectare…"
                     : "CUPS conectat"}
               </small>
-              <h1>{tabs[tab].title}</h1>
+              <h1 className={ui.title}>{tabs[tab].title}</h1>
             </div>
-            <div className="actions">
+            <div className={ui.actions}>
               {busy ? (
                 <Spinner aria-label="Se procesează" />
               ) : (
@@ -547,20 +592,12 @@ export default function Dashboard({
                   <RefreshCw />
                 </Button>
               )}
-              <Button
-                variant="ghost"
-                isIconOnly
-                aria-label="Schimbă tema"
-                onPress={() => setTheme(theme === "dark" ? "light" : "dark")}
-              >
-                <Sun className="sun" />
-                <Moon className="moon" />
-              </Button>
+              <ThemeToggle />
               {user.admin &&
               (tab === 1 ||
                 (!loading && !data.printers.length && tab === 0)) ? (
                 <Button
-                  className="primary"
+                  className={ui.primary}
                   isDisabled={busy || !!offline}
                   onPress={() => void run("discover")}
                 >
@@ -570,7 +607,7 @@ export default function Dashboard({
               ) : (
                 tab < 3 && (
                   <Button
-                    className="primary"
+                    className={ui.primary}
                     isDisabled={!data.printers.length}
                     onPress={() => openPrint()}
                   >
@@ -582,63 +619,64 @@ export default function Dashboard({
             </div>
           </header>
           {offline && (
-            <p className="alert" role="alert">
+            <p className={ui.alert} role="alert">
               {offline}
             </p>
           )}
           {!modal && alert}
           {notice && (
-            <p className="notice" role="status">
+            <p
+              className="flex items-center gap-2.5 rounded-[10px] bg-[#25c28418] px-[15px] py-3 wrap-anywhere text-ink"
+              role="status"
+            >
               <Check />
               {notice}
             </p>
           )}
           {loading ? (
-            <div className="empty">
+            <div className={ui.empty}>
               <Spinner aria-label="Se încarcă" />
             </div>
           ) : (
             <>
-              {tab === 4 && user.admin && (
+              {path === "utilizatori" && user.admin && (
                 <Users data={data} refresh={refresh} />
               )}
-              {tab === 3 && (
-                <Account
-                  user={user}
-                  signup={data.signup}
-                  snapshot={data}
-                  refresh={refresh}
-                  toggle={() =>
-                    void run("registration", { enabled: !data.signup })
-                  }
-                />
+              {path === "cont" && (
+                <Account user={user} snapshot={data} refresh={refresh} />
               )}
               {tab === 0 && (
-                <div className="stats">
-                  {metrics.map(({ label, count, Icon }, i) => (
+                <div className="mt-2.5 mb-[11px] grid grid-cols-3 gap-2.5 roomy:gap-4">
+                  {metrics.map(({ label, count, Icon, color }, i) => (
                     <Link
                       href={i ? "/lucrari" : "/imprimante"}
                       key={label}
-                      className="box metric"
+                      className={`${ui.box} flex flex-col items-start gap-[7px] p-3 text-left hover:border-action panel:flex-row panel:items-center panel:gap-[15px] panel:p-4 roomy:px-[23px] roomy:py-[22px]`}
                     >
-                      <span>
-                        <Icon />
+                      <span
+                        className={`grid size-8 shrink-0 place-items-center rounded-[10px] panel:size-[46px] panel:rounded-[14px] ${color}`}
+                      >
+                        <Icon className="size-[17px] panel:size-[22px]" />
                       </span>
                       <div>
-                        <p>{label}</p>
-                        <strong>{count}</strong>
+                        <p className="text-[11px] font-semibold text-dim panel:text-[13px]">
+                          {label}
+                        </p>
+                        <strong className="text-[23px] leading-[1.3] font-[780] panel:text-[29px]">
+                          {count}
+                        </strong>
                       </div>
-                      <ArrowUpRight />
+                      <ArrowUpRight className="ml-auto self-start text-dim opacity-65 max-roomy:hidden" />
                     </Link>
                   ))}
                 </div>
               )}
               {tab <= 1 && (
                 <>
-                  <div className="row">
-                    <h2>Imprimanta implicită</h2>
+                  <div className={ui.row}>
+                    <h2 className={ui.heading}>Imprimanta implicită</h2>
                     {!tab && (
-                      <Link className="link" href="/imprimante">
+                      <Link className={ui.link} href="/imprimante">
                         Vezi toate <ArrowRight />
                       </Link>
                     )}
@@ -646,7 +684,7 @@ export default function Dashboard({
                   {primary ? (
                     device(primary)
                   ) : (
-                    <section className="box empty">
+                    <section className={`${ui.box} ${ui.empty}`}>
                       <Printer />
                       Nicio imprimantă disponibilă.
                     </section>
@@ -654,12 +692,12 @@ export default function Dashboard({
                 </>
               )}
               {tab === 1 && others.length > 0 && (
-                <section className="box jobs">
-                  <div className="row">
-                    <h2>Alte imprimante</h2>
+                <section className={ui.jobs}>
+                  <div className={ui.row}>
+                    <h2 className={ui.heading}>Alte imprimante</h2>
                   </div>
-                  <div className="scroll">
-                    <table className="directory">
+                  <div className="overflow-auto">
+                    <table className={ui.directory}>
                       <thead>
                         <tr>
                           {[
@@ -680,7 +718,9 @@ export default function Dashboard({
                               <strong>{nameOf(p)}</strong>
                             </td>
                             <td>{p.connection}</td>
-                            <td className="allowed">{p.model}</td>
+                            <td className="max-w-[240px] whitespace-normal wrap-anywhere">
+                              {p.model}
+                            </td>
                             <td>
                               <Chip
                                 size="sm"
@@ -693,7 +733,7 @@ export default function Dashboard({
                               </Chip>
                             </td>
                             <td>
-                              <div className="job-buttons">
+                              <div className={ui.jobButtons}>
                                 <Button
                                   size="sm"
                                   variant="secondary"
@@ -740,10 +780,11 @@ export default function Dashboard({
                   </div>
                 </section>
               )}
+              {tab === 2 && <JobStats data={data} admin={user.admin} />}
               {(tab === 2 || tab === 0) && (
-                <section className="box jobs">
-                  <div className="row">
-                    <h2>
+                <section className={ui.jobs}>
+                  <div className={ui.row}>
+                    <h2 className={ui.heading}>
                       {tab === 0
                         ? "Lucrări recente"
                         : user.admin
@@ -751,15 +792,16 @@ export default function Dashboard({
                           : "Lucrările mele"}
                     </h2>
                     {tab === 0 ? (
-                      <Link className="link" href="/lucrari">
+                      <Link className={ui.link} href="/lucrari">
                         Vezi istoricul <ArrowRight />
                       </Link>
                     ) : (
-                      <div className="actions">
+                      <div className={ui.actions}>
                         {user.admin && (
-                          <label className="author">
+                          <label className="flex items-center gap-2 text-[13px] whitespace-nowrap text-dim [&_select]:min-w-[110px] [&_select]:max-w-[155px] panel:[&_select]:max-w-[165px]">
                             Trimis de
                             <select
+                              className={ui.select}
                               aria-label="Trimis de"
                               value={selectedAuthor}
                               onChange={(e) => {
@@ -788,6 +830,7 @@ export default function Dashboard({
                           </label>
                         )}
                         <select
+                          className={ui.select + " max-panel:max-w-[155px]"}
                           aria-label="Filtrează după stare"
                           value={status}
                           onChange={(e) => {
@@ -801,7 +844,9 @@ export default function Dashboard({
                           <option value="7">Anulate</option>
                           <option value="8">Eșuate</option>
                         </select>
-                        <div className="find">
+                        <div
+                          className={`${ui.select} flex max-w-full items-center gap-2.5 focus-within:outline-2 focus-within:outline-[#6378ff66] [&_input]:w-[150px] [&_input]:min-w-0 [&_input]:outline-none`}
+                        >
                           <Search />
                           <input
                             aria-label="Caută"
@@ -817,15 +862,20 @@ export default function Dashboard({
                     )}
                   </div>
                   {!jobs.length ? (
-                    <div className="empty">
+                    <div className={ui.empty}>
                       <ListOrdered />
                       {search || status
                         ? "Niciun rezultat."
                         : "Nu există lucrări de afișat."}
                     </div>
                   ) : (
-                    <div className="scroll">
-                      <table>
+                    <div className="overflow-auto">
+                      <table
+                        className={
+                          ui.table +
+                          " max-panel:[&_td:nth-child(2)]:before:content-['Trimis_de_']"
+                        }
+                      >
                         <thead>
                           <tr>
                             {[
@@ -849,32 +899,33 @@ export default function Dashboard({
                             return (
                               <tr key={j.id}>
                                 <td>
-                                  <div className="doc">
+                                  <div className="flex items-center gap-2.5 [&_svg]:size-[34px] [&_svg]:rounded-[9px] [&_svg]:bg-tint [&_svg]:p-2 [&_svg]:text-action [&_strong]:block [&_strong]:max-w-[39vw] [&_strong]:truncate panel:[&_strong]:max-w-[clamp(130px,15vw,280px)] [&_small]:mt-[3px] [&_small]:text-[11px]">
                                     <FileText />
                                     <div>
                                       <strong title={j.title}>
                                         {j.title || "Document"}
                                       </strong>
-                                      <small>
+                                      <small className="block text-xs text-dim">
                                         #{j.cups} · {time(j.created)}
                                       </small>
-                                      <small>
+                                      <small className="block text-xs text-dim">
                                         {j.pages ?? "—"} pag. · {size(j.bytes)}
-                                      </small>
-                                      <small>
-                                        Cerneală · {j.ink || "Neraportat"}
                                       </small>
                                     </div>
                                   </div>
                                 </td>
                                 <td>
                                   {j.author || "Necunoscut"}
-                                  {j.external && <small>CUPS · extern</small>}
+                                  {j.external && (
+                                    <small className="block text-xs text-dim">
+                                      CUPS · extern
+                                    </small>
+                                  )}
                                 </td>
                                 <td>
                                   {j.printer.replaceAll("_", " ")}
                                   {inQueue(j) && (
-                                    <small>
+                                    <small className="block text-xs text-dim">
                                       {offline
                                         ? "Stare necunoscută"
                                         : printer?.status}
@@ -905,7 +956,7 @@ export default function Dashboard({
                                   </Chip>
                                 </td>
                                 <td>
-                                  <div className="job-buttons">
+                                  <div className={ui.jobButtons}>
                                     {inQueue(j) && (
                                       <>
                                         {j.state === 4
@@ -947,7 +998,7 @@ export default function Dashboard({
                     </div>
                   )}
                   {tab === 2 && last > 0 && (
-                    <div className="row">
+                    <div className={ui.row + " p-4 panel:px-6"}>
                       <Button
                         size="sm"
                         isDisabled={current === 0}
@@ -969,6 +1020,7 @@ export default function Dashboard({
               )}
             </>
           )}
+          <LegalLinks />
         </div>
       </main>
       {manage && modal === "manage" && (
@@ -985,13 +1037,9 @@ export default function Dashboard({
         >
           {url && (
             <>
-              <iframe
-                className="preview"
-                title="Previzualizare PDF"
-                src={url}
-              />
+              {file && <PdfPreview file={file} />}
               <a
-                className="link"
+                className={ui.link}
                 href={url}
                 download={selected.title.replace(/\.[^.]*$/, "") + ".pdf"}
               >
@@ -1012,17 +1060,17 @@ export default function Dashboard({
           }
           close={close}
         >
-          <div className="fields">
+          <div className={ui.fields}>
             {alert}
             <strong>{selected.title}</strong>
-            <p>
+            <p className="text-dim">
               {modal === "delete"
                 ? "Lucrarea și fișierul păstrat vor fi eliminate definitiv."
                 : modal === "cancel"
                   ? "Imprimarea va fi oprită."
                   : selected.printer + " · Se vor folosi setările inițiale."}
             </p>
-            <div className="actions">
+            <div className={ui.actions}>
               <Button variant="secondary" onPress={close}>
                 Înapoi
               </Button>
@@ -1048,7 +1096,7 @@ export default function Dashboard({
           }
           close={close}
         >
-          <form className="fields" onSubmit={submit}>
+          <form className={ui.fields} onSubmit={submit}>
             {alert}
             {modal === "print" && (
               <PrintFields
@@ -1063,15 +1111,15 @@ export default function Dashboard({
             {modal === "add" && discovery && (
               <>
                 {!discovery.devices.length ? (
-                  <p>
+                  <p className="text-dim">
                     Nicio imprimantă USB detectată. Verifică dispozitivul în
                     containerul CUPS.
                   </p>
                 ) : (
                   <>
-                    <label>
+                    <label className={ui.label}>
                       Dispozitiv
-                      <select name="uri" required>
+                      <select className={ui.select} name="uri" required>
                         {discovery.devices.map((d) => (
                           <option key={d.uri} value={d.uri}>
                             {d.name}
@@ -1079,26 +1127,29 @@ export default function Dashboard({
                         ))}
                       </select>
                     </label>
-                    <label>
+                    <label className={ui.label}>
                       Nume coadă
                       <Input
+                        className={ui.input}
                         name="printer"
                         placeholder="Canon_G2010_series"
                         required
                         maxLength={63}
                       />
                     </label>
-                    <label>
+                    <label className={ui.label}>
                       Caută driver
                       <Input
+                        className={ui.input}
                         value={filter}
                         onChange={(e) => setFilter(e.target.value)}
                         placeholder="De exemplu, Canon G2000"
                       />
                     </label>
-                    <label>
+                    <label className={ui.label}>
                       Driver
                       <select
+                        className={ui.select}
                         name="driver"
                         required
                         key={filter}
@@ -1112,11 +1163,11 @@ export default function Dashboard({
                         ))}
                       </select>
                     </label>
-                    <small>
+                    <small className="block text-xs text-dim">
                       Maximum 150 de rezultate. Restrânge căutarea pentru
                       modelul dorit.
                     </small>
-                    <label className="share">
+                    <label className={ui.share}>
                       <input name="shared" type="checkbox" /> Partajează în
                       rețea
                     </label>
@@ -1126,11 +1177,15 @@ export default function Dashboard({
             )}
             {modal === "options" && (
               <>
-                <p>{chosen}</p>
+                <p className="text-dim">{chosen}</p>
                 {Object.entries(settings).map(([k, setting]) => (
-                  <label key={k}>
+                  <label className={ui.label} key={k}>
                     {labels[k] || k}
-                    <select name={k} defaultValue={setting.value}>
+                    <select
+                      className={ui.select}
+                      name={k}
+                      defaultValue={setting.value}
+                    >
                       {setting.choices.map((o) => (
                         <option value={o.value} key={o.value}>
                           {o.label}
@@ -1140,17 +1195,19 @@ export default function Dashboard({
                   </label>
                 ))}
                 {!Object.keys(settings).length && (
-                  <p>Driverul nu oferă preferințe configurabile.</p>
+                  <p className="text-dim">
+                    Driverul nu oferă preferințe configurabile.
+                  </p>
                 )}
               </>
             )}
-            <div className="actions">
+            <div className={ui.actions}>
               <Button type="button" variant="secondary" onPress={close}>
                 Închide
               </Button>
               <Button
                 type="submit"
-                className="primary"
+                className={ui.primary}
                 isDisabled={
                   busy ||
                   (modal === "print" &&

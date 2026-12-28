@@ -87,12 +87,7 @@ async function init() {
       autoSignInAfterVerification: false,
       sendVerificationEmail: async ({ user, url }) => {
         if (invite.getStore()?.email === user.email) return;
-        await mail(
-          user.email,
-          "Confirmă adresa de email",
-          "Confirmă adresa de email folosind linkul de mai jos. Linkul expiră într-o oră.\n\n" +
-            url,
-        );
+        await mail(user.email, { kind: "verify", username: user.name, url });
       },
     },
     session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24 },

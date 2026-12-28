@@ -5,7 +5,9 @@
     "dev": "next dev",
     "build": "next build --webpack",
     "start": "next start",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "prebuild": "node scripts/pdf-assets.mjs",
+    "predev": "node scripts/pdf-assets.mjs"
   },
   "dependencies": {
     "@better-auth/passkey": "1.7.32",
@@ -18,10 +20,12 @@
     "next-themes": "^0.4.6",
     "nodemailer": "^11.4.1",
     "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
     "qrcode": "^1.5.4",
     "react": "^19.2.0",
     "react-aria-components": "^1.23.0",
     "react-dom": "^19.2.0",
+    "react-email": "^6.11.23",
     "server-only": "^0.0.1",
     "web-push": "^4.0.0",
     "zod": "^4.6.7"
@@ -37,5 +41,10 @@
     "prettier": "^3.10.3",
     "tailwindcss": "^4.2.0",
     "typescript": "^5.9.0"
+  },
+  "overrides": {
+    "html-to-text": {
+      "htmlparser2": "12.0.0"
+    }
   }
 }

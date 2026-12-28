@@ -86,7 +86,12 @@ export async function observe(
     const body = name + " · " + changed.get(name);
     if (prefs.emailAlert && user.emailVerified && canMail) {
       try {
-        await mail(String(user.email), "Starea imprimantei", body);
+        await mail(String(user.email), {
+          kind: "printer",
+          printer: name,
+          status: changed.get(name)!,
+          url: new URL("/imprimante", process.env.BETTER_AUTH_URL).href,
+        });
       } catch {
         console.error("Eroare notificare SMTP");
       }

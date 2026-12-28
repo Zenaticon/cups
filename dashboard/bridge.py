@@ -40,7 +40,8 @@ def job(key, j):
     return dict(cups=key, title=j.get("job-name", ""), uuid=j.get("job-uuid", ""),
                 printer=unquote(j.get("job-printer-uri", "").split("/")[-1]),
                 author=j.get("job-originating-user-name", ""), created=j.get("time-at-creation", 0),
-                state=job_state(j), pages=j.get("job-impressions") or j.get("job-impressions-completed") or None,
+                state=job_state(j), source="IPP / CUPS", copies=1,
+                impressions=j.get("job-impressions-completed") or None, pages=j.get("job-impressions") or j.get("job-impressions-completed") or None,
                 bytes=(j.get("job-k-octets") or 0) * 1024, ink=job_ink(j), message=j.get("job-state-message", ""))
 
 
@@ -91,6 +92,10 @@ def execute(c, data):
                 pass
         return dict(printers=[device(c, n, p, devices) for n, p in printers.items()], primary=c.getDefault(),
                     jobs=[job(k, j) for k, j in jobs.items()])
+    if action == "purge":
+        for item in data["jobs"]:
+            execute(c, {**item, "action": "delete"})
+        return {}
     if action in ("cancel", "delete", "hold", "release", "restart", "document"):
         key = data["cups"]
         try:
@@ -178,7 +183,7 @@ def main():
         data = json.loads(sys.stdin.buffer.readline(65536))
         connection = cups.Connection()
         # Authenticate before reading jobs. Anonymous IPP queries omit titles and owners.
-        if data["action"] in ("add", "discover", "snapshot", "cancel", "delete", "hold", "release", "restart", "document"):
+        if data["action"] in ("add", "discover", "snapshot", "purge", "cancel", "delete", "hold", "release", "restart", "document"):
             connection.adminGetServerSettings()
         result = execute(connection, data)
         if result is not None:

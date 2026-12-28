@@ -43,6 +43,10 @@ export function schema(db: DatabaseSync) {
   const columns = db.prepare("PRAGMA table_info(documents)").all();
   if (!columns.some((c) => c.name === "pages"))
     db.exec("ALTER TABLE documents ADD COLUMN pages INTEGER");
+  if (!columns.some((c) => c.name === "source"))
+    db.exec("ALTER TABLE documents ADD COLUMN source TEXT");
+  if (!columns.some((c) => c.name === "impressions"))
+    db.exec("ALTER TABLE documents ADD COLUMN impressions INTEGER");
   if (!columns.some((c) => c.name === "ink"))
     db.exec("ALTER TABLE documents ADD COLUMN ink TEXT");
   db.exec(

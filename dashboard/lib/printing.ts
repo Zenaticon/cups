@@ -26,6 +26,8 @@ type Doc = Pick<
   "id" | "title" | "cups" | "printer" | "state" | "author" | "created"
 > & {
   owner: string;
+  source: string | null;
+  impressions: number | null;
   options: string;
   bytes: number;
   ink: string | null;
@@ -89,7 +91,7 @@ const externalId = (j: CupsJob) =>
     .update(JSON.stringify([j.cups, j.uuid, j.title, j.created]))
     .digest("hex");
 const columns =
-  "id,owner,author,title,printer,created,cups,state,options,length(pdf) as bytes,pages,ink";
+  "id,owner,author,title,printer,created,cups,state,options,length(pdf) as bytes,pages,ink,source,impressions";
 function owned(db: DatabaseSync, user: Viewer, id?: string) {
   let query = "SELECT " + columns + " FROM documents WHERE cups IS NOT NULL";
   const values: string[] = [];
@@ -134,19 +136,24 @@ export async function getLive(db: DatabaseSync) {
       .then((live) => {
         // Keep native events and the document archive in sync even when no browser is open.
         const update = db.prepare(
-          "UPDATE documents SET state=?,ink=COALESCE(?,ink) WHERE cups=? AND id=? AND (state<>? OR (? IS NOT NULL AND ink IS NOT ?))",
+          `UPDATE documents SET state=?,ink=COALESCE(?,ink),impressions=COALESCE(?,impressions)
+           WHERE cups=? AND id=? AND (state<>? OR (? IS NOT NULL AND ink IS NOT ?) OR (? IS NOT NULL AND impressions IS NOT ?))`,
         );
-        for (const j of live.jobs)
-          if (j.title?.startsWith("PrintHub-"))
-            update.run(
-              j.state,
-              j.ink,
-              j.cups,
-              j.title.slice(9),
-              j.state,
-              j.ink,
-              j.ink,
-            );
+        for (const j of live.jobs) {
+          if (!j.title?.startsWith("PrintHub-")) continue;
+          update.run(
+            j.state,
+            j.ink,
+            j.impressions,
+            j.cups,
+            j.title.slice(9),
+            j.state,
+            j.ink,
+            j.ink,
+            j.impressions,
+            j.impressions,
+          );
+        }
         void observe(db, live.printers, live.primary).catch(() =>
           console.error("Eroare monitor notificări"),
         );
@@ -159,7 +166,11 @@ export async function getLive(db: DatabaseSync) {
   return ongoing;
 }
 
-export async function purgeDocuments(db: DatabaseSync, id: string) {
+export async function purgeDocuments(
+  db: DatabaseSync,
+  id: string,
+  scope: "account" | "wipe" | number,
+) {
   if (
     deleting.has(id) ||
     db.prepare("SELECT 1 FROM documents WHERE owner=? AND cups IS NULL").get(id)
@@ -167,24 +178,31 @@ export async function purgeDocuments(db: DatabaseSync, id: string) {
     throw new Problem("Așteaptă terminarea operației curente.", 409);
   deleting.add(id);
   try {
+    const before =
+      typeof scope === "number"
+        ? Math.floor(Date.now() / 1000) - scope * 86400
+        : Number.MAX_SAFE_INTEGER;
     const docs = db
-      .prepare("SELECT id,cups FROM documents WHERE owner=?")
-      .all(id);
+      .prepare("SELECT id,cups FROM documents WHERE owner=? AND created<?")
+      .all(id, before);
     if (docs.length) {
+      const ids = new Map(docs.map((d) => [d.cups, tag(String(d.id))]));
+      const matchesOwner = (j: CupsJob) => ids.get(j.cups) === j.title;
       const live = await bridge<Live>("snapshot");
-      for (const doc of docs) {
-        const job = live.jobs.find(
-          (j) => j.cups === doc.cups && j.title === tag(String(doc.id)),
-        );
-        if (job) await bridge("delete", job);
-      }
-      const checked = await bridge<Live>("snapshot");
+      const jobs = live.jobs
+        .filter(matchesOwner)
+        .map(({ cups, title, uuid, created }) => ({
+          cups,
+          title,
+          uuid,
+          created,
+        }));
+      // Keep requests within the bridge's line limit. Each job is checked again by CUPS ID and UUID.
+      for (let i = 0; i < jobs.length; i += 50)
+        await bridge("purge", { jobs: jobs.slice(i, i + 50) });
       if (
-        docs.some((d) =>
-          checked.jobs.some(
-            (j) => j.cups === d.cups && j.title === tag(String(d.id)),
-          ),
-        )
+        jobs.length &&
+        (await bridge<Live>("snapshot")).jobs.some(matchesOwner)
       )
         throw new Problem(
           "Nu am putut șterge toate lucrările din CUPS. Reîncearcă.",
@@ -193,11 +211,16 @@ export async function purgeDocuments(db: DatabaseSync, id: string) {
     }
     db.exec("BEGIN IMMEDIATE");
     try {
-      db.prepare("DELETE FROM documents WHERE owner=?").run(id);
-      for (const table of ["session", "account", "twoFactor", "passkey"])
-        db.prepare("DELETE FROM " + table + " WHERE userId=?").run(id);
-      db.prepare("DELETE FROM user WHERE id=?").run(id);
+      const removed = db
+        .prepare("DELETE FROM documents WHERE owner=? AND created<?")
+        .run(id, before);
+      if (scope === "account") {
+        for (const table of ["session", "account", "twoFactor", "passkey"])
+          db.prepare("DELETE FROM " + table + " WHERE userId=?").run(id);
+        db.prepare("DELETE FROM user WHERE id=?").run(id);
+      }
       db.exec("COMMIT");
+      return { removed: Number(removed.changes) };
     } catch (e) {
       db.exec("ROLLBACK");
       throw e;
@@ -231,6 +254,9 @@ export async function snapshot(db: DatabaseSync, user: Viewer) {
     } else if (!offline && state < 7) state = 0;
     return {
       owner: d.owner,
+      source: d.source ?? "Necunoscut",
+      copies: Number(JSON.parse(d.options).copies) || 1,
+      impressions: d.impressions,
       pages: d.pages || (j && matches(d, j) ? j.pages : null),
       bytes: d.bytes,
       ink: d.ink,
@@ -322,6 +348,7 @@ export function printOptions(data: Form) {
   if (!Number.isInteger(copies) || copies < 1 || copies > 99)
     throw new Problem("Număr de copii invalid.");
   result.copies = String(copies);
+  if (data.media) result["print-scaling"] = "fit";
   for (const [key, allowed] of Object.entries({
     media: ["A4", "A5", "Letter"],
     "print-color-mode": ["color", "monochrome"],
@@ -351,6 +378,7 @@ export async function submit(
   title: string,
   pdf: Uint8Array,
   options: Record<string, string>,
+  source: string,
 ) {
   if (!printer || printer.length > 127)
     throw new Problem("Alege o imprimantă.");
@@ -368,7 +396,7 @@ export async function submit(
   const created = Math.floor(Date.now() / 1000);
   // Reserve the owner's record before sending a PDF. Never expose the user's filename over IPP.
   db.prepare(
-    "INSERT INTO documents(id,owner,author,title,printer,created,options,pdf,pages) VALUES(?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO documents(id,owner,author,title,printer,created,options,pdf,pages,source) VALUES(?,?,?,?,?,?,?,?,?,?)",
   ).run(
     id,
     user.id,
@@ -379,6 +407,7 @@ export async function submit(
     JSON.stringify(options),
     pdf,
     pages,
+    source,
   );
   try {
     const result = await bridge<{ id: number }>(
@@ -402,6 +431,7 @@ export async function jobAction(
   user: Viewer,
   action: string,
   id: string,
+  source: string,
 ) {
   if (!id) notFound();
   const doc = owned(db, user, id)[0];
@@ -428,6 +458,7 @@ export async function jobAction(
       doc.title,
       pdf,
       JSON.parse(doc.options),
+      source,
     );
   }
   const { jobs } = await bridge<Live>("snapshot");

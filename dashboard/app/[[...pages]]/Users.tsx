@@ -1,4 +1,5 @@
 "use client";
+import * as ui from "@/app/ui";
 import { useState, type FormEvent } from "react";
 import { Button, Chip } from "@heroui/react";
 import { UserPlus, History, Pencil, Trash2 } from "lucide-react";
@@ -53,26 +54,26 @@ export default function Users({
     }
   }
   return (
-    <section className="box jobs">
-      <div className="row">
-        <h2>Conturi · {data.members.length}</h2>
+    <section className={ui.jobs}>
+      <div className={ui.row}>
+        <h2 className={ui.heading}>Conturi · {data.members.length}</h2>
         <Button onPress={() => open("invite")} isDisabled={!data.mail}>
           <UserPlus />
           Adaugă utilizator
         </Button>
       </div>
       {!data.mail && (
-        <p className="note">
+        <p className={ui.note}>
           Configurează Gmail SMTP pentru a putea trimite invitații.
         </p>
       )}
       {info && (
-        <p className="note" role="status">
+        <p className={ui.note} role="status">
           {info}
         </p>
       )}
-      <div className="scroll">
-        <table className="directory">
+      <div className="overflow-auto">
+        <table className={ui.directory}>
           <thead>
             <tr>
               {["Utilizator", "Email", "Imprimante", "Lucrări", "Acțiuni"].map(
@@ -87,13 +88,21 @@ export default function Users({
               <tr key={u.id}>
                 <td>
                   <strong>{u.username}</strong>
-                  {u.admin && <small>Administrator</small>}
+                  {u.admin && (
+                    <small className="block text-xs text-dim">
+                      Administrator
+                    </small>
+                  )}
                 </td>
                 <td>
                   {u.email}
-                  {!u.emailVerified && <small>Neverificat</small>}
+                  {!u.emailVerified && (
+                    <small className="block text-xs text-dim">
+                      Neverificat
+                    </small>
+                  )}
                 </td>
-                <td className="allowed">
+                <td className="max-w-[240px] whitespace-normal wrap-anywhere">
                   {u.allowed?.join(", ") ?? "Toate"}
                   {u.allowed?.length === 0 && "Niciuna"}
                 </td>
@@ -103,7 +112,7 @@ export default function Users({
                   </Chip>
                 </td>
                 <td>
-                  <div className="job-buttons">
+                  <div className={ui.jobButtons}>
                     <Button
                       size="sm"
                       variant="ghost"
@@ -127,7 +136,7 @@ export default function Users({
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="remove"
+                      className="hover:text-[#e44d61]"
                       aria-label={"Șterge contul " + u.username}
                       isIconOnly
                       isDisabled={u.admin}
@@ -156,14 +165,14 @@ export default function Users({
       {mode === "history" && (
         <Panel title={"Istoric · " + selected?.username} close={() => show("")}>
           {history.length ? (
-            <ol className="timeline">
+            <ol className="mx-2.5 mt-6 border-l-2 border-line pl-[22px] [&_li]:relative [&_li]:pb-6 [&_li]:wrap-anywhere [&_li]:before:absolute [&_li]:before:top-[5px] [&_li]:before:-left-[29px] [&_li]:before:size-3 [&_li]:before:rounded-full [&_li]:before:bg-accent [&_li]:before:ring-5 [&_li]:before:ring-tint [&_strong]:my-1 [&_strong]:block">
               {history.map((j) => (
                 <li key={j.id}>
-                  <small>
+                  <small className="block text-xs text-dim">
                     {time(j.created)} · #{j.cups}
                   </small>
                   <strong>{j.title}</strong>
-                  <p>
+                  <p className="text-dim">
                     {j.printer} · {states[j.state]}
                     {j.pages ? " · " + j.pages + " pag." : ""}
                   </p>
@@ -171,7 +180,7 @@ export default function Users({
               ))}
             </ol>
           ) : (
-            <p className="empty">Nicio lucrare în istoric.</p>
+            <p className={ui.empty}>Nicio lucrare în istoric.</p>
           )}
         </Panel>
       )}
@@ -180,16 +189,16 @@ export default function Users({
           title={selected ? "Editează utilizatorul" : "Invită un utilizator"}
           close={() => show("")}
         >
-          <form className="fields" onSubmit={submit}>
+          <form className={ui.fields} onSubmit={submit}>
             <Identity user={selected} />
-            <small>
+            <small className="block text-xs text-dim">
               {selected
                 ? "O adresă nouă devine activă după verificare."
                 : "Destinatarul va primi un link pentru alegerea parolei, valabil 24 de ore."}
             </small>
-            <fieldset className="permissions">
+            <fieldset className="grid gap-3 rounded-[14px] border border-line p-3.5 [&_legend]:px-1.5 [&_legend]:font-[650] [&_input]:size-4 [&_input]:shrink-0 [&_input]:accent-accent">
               <legend>Acces la imprimante</legend>
-              <label className="share">
+              <label className={ui.share}>
                 <input
                   type="checkbox"
                   checked={all}
@@ -199,7 +208,7 @@ export default function Users({
               </label>
               {!all &&
                 data.printers.map((p) => (
-                  <label key={p.name} className="share">
+                  <label key={p.name} className={ui.share}>
                     <input
                       type="checkbox"
                       name="printer"
@@ -210,11 +219,13 @@ export default function Users({
                   </label>
                 ))}
               {!all && (
-                <small>Fără selecție, utilizatorul nu poate imprima.</small>
+                <small className="block text-xs text-dim">
+                  Fără selecție, utilizatorul nu poate imprima.
+                </small>
               )}
             </fieldset>
             {error && (
-              <p role="alert" className="alert">
+              <p role="alert" className={ui.alert}>
                 {error}
               </p>
             )}

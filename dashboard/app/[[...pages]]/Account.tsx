@@ -1,4 +1,5 @@
 "use client";
+import * as ui from "@/app/ui";
 import { useState, type FormEvent } from "react";
 import {
   Fingerprint,
@@ -9,26 +10,24 @@ import {
   Copy,
   Smartphone,
 } from "lucide-react";
-import { Button, Chip, Input, Switch } from "@heroui/react";
+import { Button, Chip, Input } from "@heroui/react";
 import QRCode from "qrcode";
 import { auth } from "@/lib/client";
 import type { Viewer } from "@/lib/server";
-import { Profile, Alerts, DeleteAccount } from "./Profile";
+import { call } from "@/lib/panel-client";
+import DocumentCleanup from "./DocumentCleanup";
+import { Profile, Alerts, DeleteAccount, PreferenceSwitch } from "./Profile";
 import type { Snapshot } from "@/lib/model";
 import { Code, Panel, Password } from "../shared";
 
 export default function Account({
   user,
-  signup,
   snapshot,
   refresh,
-  toggle,
 }: {
   user: Viewer;
-  signup: boolean;
   snapshot: Snapshot;
   refresh: () => Promise<void>;
-  toggle: () => void;
 }) {
   const { data: keys, refetch, error: loadError } = auth.useListPasskeys();
   const [totp, setTotp] = useState(user.twoFactor);
@@ -99,12 +98,16 @@ export default function Account({
     }
   }
   return (
-    <div className="settings">
-      <section className="box identity">
-        <div className="avatar">{user.username.slice(0, 1).toUpperCase()}</div>
+    <div className="mt-[15px] grid max-w-[850px] grid-cols-1 gap-4">
+      <section
+        className={`${ui.box} flex flex-wrap items-center gap-4 p-4 wrap-anywhere panel:p-6 [&>div:nth-child(2)]:min-w-[135px] [&>div:nth-child(2)]:flex-1 [&_h2]:mb-1 [&_h2]:text-[17px]`}
+      >
+        <div className={ui.avatar}>
+          {user.username.slice(0, 1).toUpperCase()}
+        </div>
         <div>
-          <h2>{user.username}</h2>
-          <p>{user.email}</p>
+          <h2 className={ui.heading}>{user.username}</h2>
+          <p className="text-dim">{user.email}</p>
         </div>
         <Chip size="sm" variant="soft">
           {user.admin ? "Administrator" : "Utilizator"}
@@ -113,34 +116,31 @@ export default function Account({
       <Profile user={user} mail={snapshot.mail} />
       <Alerts user={user} snapshot={snapshot} refresh={refresh} />
       {user.admin && (
-        <section className="box setting">
+        <section className={`${ui.box} ${ui.setting}`}>
           <Users />
           <div>
-            <h2>Înregistrări publice</h2>
-            <p>
-              {signup
+            <h2 className={ui.heading}>Înregistrări publice</h2>
+            <p className="text-dim">
+              {snapshot.signup
                 ? "Vizitatorii pot crea conturi noi."
                 : "Doar conturile existente se pot conecta."}
             </p>
           </div>
-          <Switch
-            aria-label="Înregistrări publice"
-            isSelected={signup}
-            onChange={toggle}
-          >
-            <Switch.Content aria-label="Înregistrări publice">
-              <Switch.Control>
-                <Switch.Thumb />
-              </Switch.Control>
-            </Switch.Content>
-          </Switch>
+          <PreferenceSwitch
+            label="Înregistrări publice"
+            selected={snapshot.signup}
+            save={async (enabled) => {
+              await call("registration", { enabled });
+              await refresh();
+            }}
+          />
         </section>
       )}
-      <section className="box setting">
+      <section className={`${ui.box} ${ui.setting}`}>
         <ShieldCheck />
         <div>
-          <h2>Verificare în doi pași</h2>
-          <p>
+          <h2 className={ui.heading}>Verificare în doi pași</h2>
+          <p className="text-dim">
             {totp
               ? "Verificarea TOTP este activă la conectarea cu parolă."
               : "Adaugă un cod temporar dintr-o aplicație de autentificare."}
@@ -153,12 +153,14 @@ export default function Account({
           {totp ? "Dezactivează" : "Activează"}
         </Button>
       </section>
-      <section className="box">
-        <div className="setting">
+      <section className={ui.box}>
+        <div className={ui.setting}>
           <Fingerprint />
           <div>
-            <h2>Passkeys</h2>
-            <p>Conectare cu amprentă, recunoaștere facială sau PIN.</p>
+            <h2 className={ui.heading}>Passkeys</h2>
+            <p className="text-dim">
+              Conectare cu amprentă, recunoaștere facială sau PIN.
+            </p>
           </div>
           <Button variant="secondary" onPress={() => show("key")}>
             <Plus />
@@ -166,12 +168,15 @@ export default function Account({
           </Button>
         </div>
         {loadError && (
-          <p role="alert" className="alert">
+          <p role="alert" className={ui.alert}>
             Lista cheilor nu a putut fi citită.
           </p>
         )}
         {keys?.map((k) => (
-          <div key={k.id} className="key">
+          <div
+            key={k.id}
+            className="flex items-center gap-4 border-t border-line p-4 wrap-anywhere panel:p-6 [&>svg]:size-6 [&>svg]:text-action [&_button]:ml-auto"
+          >
             <Smartphone />
             {k.name || "Passkey"}
             <Button
@@ -188,6 +193,11 @@ export default function Account({
           </div>
         ))}
       </section>
+      <DocumentCleanup
+        userId={user.id}
+        jobs={snapshot.jobs}
+        refresh={refresh}
+      />
       {!user.admin && <DeleteAccount user={user} />}
       {mode && (
         <Panel
@@ -206,8 +216,8 @@ export default function Account({
           }
         >
           {mode === "codes" ? (
-            <div className="fields">
-              <p>
+            <div className={ui.fields}>
+              <p className="text-dim">
                 Salvează aceste coduri într-un loc sigur. Fiecare cod poate fi
                 folosit o singură dată.
               </p>
@@ -224,17 +234,28 @@ export default function Account({
               <Button onPress={close}>Am salvat codurile</Button>
             </div>
           ) : (
-            <form className="fields" key={mode} onSubmit={submit}>
+            <form className={ui.fields} key={mode} onSubmit={submit}>
               {mode === "key" ? (
-                <label>
+                <label className={ui.label}>
                   Numele dispozitivului
-                  <Input name="name" maxLength={70} required />
+                  <Input
+                    className={ui.input}
+                    name="name"
+                    maxLength={70}
+                    required
+                  />
                 </label>
               ) : mode === "remove" ? (
-                <p>Nu vei mai putea folosi acest passkey pentru conectare.</p>
+                <p className="text-dim">
+                  Nu vei mai putea folosi acest passkey pentru conectare.
+                </p>
               ) : mode === "verify" ? (
                 <>
-                  <img className="qr" src={qr} alt="Cod QR pentru TOTP" />
+                  <img
+                    className="h-[210px] w-full object-contain"
+                    src={qr}
+                    alt="Cod QR pentru TOTP"
+                  />
                   <details>
                     <summary>Introdu cheia manual</summary>
                     <code>{secret}</code>
@@ -245,7 +266,7 @@ export default function Account({
                 <Password />
               )}
               {error && (
-                <p className="alert" role="alert">
+                <p className={ui.alert} role="alert">
                   {error}
                 </p>
               )}

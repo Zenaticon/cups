@@ -7,6 +7,7 @@ export default {
     "@better-auth/passkey",
     "web-push",
     "nodemailer",
+    "react-email",
   ],
   async headers() {
     return [

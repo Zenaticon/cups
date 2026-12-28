@@ -1,4 +1,5 @@
 import "server-only";
+import type { Message } from "@/emails/PrintHub";
 import nodemailer from "nodemailer";
 import { createHash, randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
@@ -22,16 +23,19 @@ const transport = nodemailer.createTransport(
         socketTimeout: 20000,
       },
 );
-export async function mail(to: string, subject: string, text: string) {
+export async function mail(to: string, message: Message) {
   if (!canMail) throw Error("SMTP neconfigurat");
   try {
+    const { renderMessage } = await import("@/emails/PrintHub");
+    const { subject, html, text } = await renderMessage(message);
     await transport.sendMail({
       from: {
         name: "PrintHub",
         address: local ? "test@example.com" : smtpUser!,
       },
       to: { name: "", address: to },
-      subject: "PrintHub · " + subject,
+      subject,
+      html,
       text,
       disableFileAccess: true,
       disableUrlAccess: true,
@@ -69,9 +73,6 @@ export async function sendLink(
 ) {
   const token = randomBytes(32).toString("base64url"),
     hash = digest(token);
-  const subject = target
-    ? "Confirmă noua adresă de email"
-    : "Finalizează crearea contului";
   db.prepare("DELETE FROM mail_links WHERE expires<=?").run(Date.now());
   db.prepare("INSERT INTO mail_links VALUES(?,?,?,?,?,?,?)").run(
     hash,
@@ -83,19 +84,11 @@ export async function sendLink(
     allowed,
   );
   try {
-    await mail(
-      email,
-      subject,
-      "Bună, " +
-        username +
-        "!\n\n" +
-        subject +
-        " urmând linkul de mai jos. Linkul este valabil 24 de ore și poate fi utilizat o singură dată.\n\n" +
-        origin +
-        "/login?confirm=" +
-        token +
-        "\n\nDacă nu ai solicitat această operație, ignoră mesajul.",
-    );
+    await mail(email, {
+      kind: target ? "change" : "invite",
+      username,
+      url: origin + "/login?confirm=" + token,
+    });
     db.prepare(
       "DELETE FROM mail_links WHERE hash<>? AND (target=? OR email=?)",
     ).run(hash, target, email);

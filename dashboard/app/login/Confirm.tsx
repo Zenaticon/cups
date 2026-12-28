@@ -1,6 +1,8 @@
 "use client";
+import * as ui from "@/app/ui";
 import { useState, type FormEvent } from "react";
 import { Button } from "@heroui/react";
+import { LegalLinks } from "../Cookies";
 import { Brand, Password } from "../shared";
 
 export default function Confirm({
@@ -34,10 +36,12 @@ export default function Confirm({
     }
   }
   return (
-    <main className="confirm">
-      <section className="box fields">
+    <main className="grid min-h-dvh place-items-center p-5">
+      <section
+        className={`${ui.box} ${ui.fields} w-full max-w-[420px] p-[30px]`}
+      >
         <Brand />
-        <h1>
+        <h1 className={ui.title}>
           {!username
             ? "Link expirat sau utilizat"
             : done
@@ -47,13 +51,13 @@ export default function Confirm({
                 : "Finalizează înregistrarea"}
         </h1>
         {username && !done ? (
-          <form className="fields" onSubmit={submit}>
-            <p>Contul tău · {username}</p>
+          <form className={ui.fields} onSubmit={submit}>
+            <p className="text-dim">Contul tău · {username}</p>
             {!change && (
               <Password create label="Parolă · minimum 10 caractere" />
             )}
             {error && (
-              <p role="alert" className="alert">
+              <p role="alert" className={ui.alert}>
                 {error}
               </p>
             )}
@@ -62,10 +66,11 @@ export default function Confirm({
             </Button>
           </form>
         ) : (
-          <a className="link" href="/login">
+          <a className={ui.link} href="/login">
             Continuă către PrintHub
           </a>
         )}
+        <LegalLinks />
       </section>
     </main>
   );

@@ -1,5 +1,8 @@
 "use client";
+import * as ui from "@/app/ui";
 import { useEffect, useState } from "react";
+import { preferredPaper, rememberPaper } from "../Cookies";
+import PdfPreview from "./PdfPreview";
 import { UploadCloud } from "lucide-react";
 import { Input } from "@heroui/react";
 import { dimensions, pageIndices, paper } from "@/lib/paper";
@@ -23,48 +26,32 @@ export default function PrintFields({
 }) {
   const [pages, setPages] = useState(0),
     [range, setRange] = useState(""),
-    [media, setMedia] = useState("A4"),
+    [media, setMedia] = useState(preferredPaper),
     [landscape, setLandscape] = useState(false),
     [mono, setMono] = useState(false);
   const pdf =
     file?.type === "application/pdf" || /\.pdf$/i.test(file?.name || "");
   const [width, height] = dimensions(media, landscape);
   useEffect(() => {
-    let active = true;
-    setPages(0);
     setRange("");
-    if (file && pdf && file.size <= 20971520)
-      void import("pdf-lib")
-        .then(async ({ PDFDocument }) => {
-          const doc = await PDFDocument.load(await file.arrayBuffer(), {
-            updateMetadata: false,
-          });
-          if (active) setPages(doc.getPageCount());
-        })
-        .catch(() => {
-          if (active) setPages(-1);
-        });
-    return () => {
-      active = false;
-    };
-  }, [file, pdf]);
+  }, [file]);
+  let selection: number[] | null = null;
   let error = "";
   if (file && file.size > 20971520) error = "Fișierul depășește 20 MB.";
-  else if (pdf && pages < 0) error = "Folosește un PDF neprotejat.";
   else if (pdf && pages > 1)
     try {
-      pageIndices(range, pages);
+      selection = pageIndices(range, pages);
     } catch (e) {
       error = (e as Error).message;
     }
   useEffect(
-    () => setInvalid(!!error || (pdf && pages === 0)),
+    () => setInvalid(!!error || (pdf && pages <= 0)),
     [setInvalid, error, pdf, pages],
   );
   return (
     <>
       <label
-        className="upload"
+        className={`grid min-w-0 cursor-pointer justify-items-center gap-[7px] rounded-[14px] border-[1.5px] border-dashed border-action bg-tint text-center text-[13px] font-[680] wrap-anywhere text-action focus-within:outline-2 [&>b]:min-w-0 [&>b]:max-w-full ${file ? "p-2.5 max-panel:[&>svg]:hidden panel:flex panel:gap-3 panel:[&>small]:hidden" : "p-6"}`}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
@@ -73,7 +60,9 @@ export default function PrintFields({
       >
         <UploadCloud />
         <b>{file?.name || "Trage aici un document sau alege un fișier"}</b>
-        <small>PDF, JPEG sau PNG · maximum 20 MB</small>
+        <small className="block text-xs text-dim">
+          PDF, JPEG sau PNG · maximum 20 MB
+        </small>
         <input
           type="file"
           accept=".png,.pdf,.jpg,.jpeg"
@@ -85,33 +74,39 @@ export default function PrintFields({
         url &&
         file.size <= 20971520 &&
         (pdf ? (
-          <iframe title="Previzualizare PDF" src={url} />
+          <PdfPreview
+            file={file}
+            media={media}
+            mono={mono}
+            onCount={setPages}
+            selection={selection}
+          />
         ) : (
-          <div className="photo">
-            <div
-              className="sheet"
-              style={{
-                aspectRatio: width + "/" + height,
-                width: Math.min(295, (235 * width) / height),
-              }}
+          <div className="grid grid-cols-1 place-items-center rounded-xl bg-page p-[18px]">
+            <svg
+              viewBox={`0 0 ${width} ${height}`}
+              width={Math.min(295, (235 * width) / height)}
+              role="img"
+              aria-label={"Previzualizare " + media}
+              className="max-w-full min-w-0 bg-white shadow-[0_3px_14px_#131c3538]"
             >
-              <img
-                src={url}
-                alt={"Previzualizare " + media}
-                style={{
-                  inset: 2400 / height + "% " + 2400 / width + "%",
-                  width: 100 - 4800 / width + "%",
-                  height: 100 - 4800 / height + "%",
-                  filter: mono ? "grayscale(1)" : "none",
-                }}
+              <image
+                href={url}
+                x="24"
+                y="24"
+                width={width - 48}
+                height={height - 48}
+                preserveAspectRatio="xMidYMid meet"
+                className={mono ? "grayscale" : ""}
               />
-            </div>
+            </svg>
           </div>
         ))}
       {pdf && pages > 1 && (
-        <label>
+        <label className={ui.label}>
           Pagini · {pages} în total
           <Input
+            className={ui.input}
             name="range"
             placeholder="Toate paginile sau 1, 3-5"
             maxLength={1024}
@@ -121,13 +116,13 @@ export default function PrintFields({
         </label>
       )}
       {error && (
-        <p className="alert" role="alert">
+        <p className={ui.alert} role="alert">
           {error}
         </p>
       )}
-      <label>
+      <label className={ui.label}>
         Imprimantă
-        <select name="printer" defaultValue={chosen}>
+        <select className={ui.select} name="printer" defaultValue={chosen}>
           {printers.map((p) => (
             <option key={p.name} value={p.name}>
               {nameOf(p)}
@@ -135,10 +130,11 @@ export default function PrintFields({
           ))}
         </select>
       </label>
-      <div className="pair">
-        <label>
+      <div className="grid grid-cols-2 gap-3.5">
+        <label className={ui.label}>
           Copii
           <Input
+            className={ui.input}
             type="number"
             min={1}
             max={99}
@@ -147,21 +143,26 @@ export default function PrintFields({
             required
           />
         </label>
-        <label>
+        <label className={ui.label}>
           Hârtie
           <select
+            className={ui.select}
             name="media"
             value={media}
-            onChange={(e) => setMedia(e.target.value)}
+            onChange={(e) => {
+              setMedia(e.target.value);
+              rememberPaper(e.target.value);
+            }}
           >
             {Object.keys(paper).map((k) => (
               <option key={k}>{k}</option>
             ))}
           </select>
         </label>
-        <label>
+        <label className={ui.label}>
           Culoare
           <select
+            className={ui.select}
             name="print-color-mode"
             onChange={(e) => setMono(e.target.value === "monochrome")}
           >
@@ -171,9 +172,10 @@ export default function PrintFields({
           </select>
         </label>
         {file && !pdf && (
-          <label>
+          <label className={ui.label}>
             Orientare
             <select
+              className={ui.select}
               name="landscape"
               value={landscape ? "yes" : "no"}
               onChange={(e) => setLandscape(e.target.value === "yes")}
@@ -184,7 +186,7 @@ export default function PrintFields({
           </label>
         )}
       </div>
-      <small>
+      <small className="block text-xs text-dim">
         PrintHub păstrează PDF-ul până la ștergerea lucrării. Administratorul îl
         poate consulta.
       </small>

@@ -35,6 +35,17 @@ async function read(req: Request, max: number) {
   return Buffer.concat(parts);
 }
 
+// Only retain a coarse category. Headers are hints, never identity or authorization.
+function deviceType(headers: Headers) {
+  const ua = headers.get("user-agent") || "";
+  if (/ipad|tablet|android(?!.*mobile)/i.test(ua)) return "Tabletă";
+  if (
+    headers.get("sec-ch-ua-mobile") === "?1" ||
+    /mobile|iphone|ipod|android/i.test(ua)
+  )
+    return "Mobil";
+  return ua ? "Browser desktop" : "Necunoscut";
+}
 export async function POST(req: Request) {
   try {
     const { db, viewer, origin } = await server();
@@ -66,6 +77,7 @@ export async function POST(req: Request) {
           String(params.title || "Document"),
           file,
           printOptions(params),
+          deviceType(req.headers),
         ),
       );
     }
@@ -77,7 +89,13 @@ export async function POST(req: Request) {
         action,
       )
     ) {
-      const result = await jobAction(db, user, action, String(data.id || ""));
+      const result = await jobAction(
+        db,
+        user,
+        action,
+        String(data.id || ""),
+        deviceType(req.headers),
+      );
       if (result instanceof Uint8Array)
         return new Response(new Uint8Array(result), {
           headers: {
@@ -107,6 +125,7 @@ export async function POST(req: Request) {
           "Test PrintHub.pdf",
           await testPage(data.printer),
           { copies: "1" },
+          deviceType(req.headers),
         ),
       );
     if (

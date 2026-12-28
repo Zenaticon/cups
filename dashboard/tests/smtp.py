@@ -21,7 +21,10 @@ class Capture(StreamRequestHandler):
                     lines.append(data)
                 email = message_from_bytes(b"".join(lines), policy=policy.default)
                 with open("/tmp/mail.jsonl", "a", encoding="utf-8") as file:
-                    print(json.dumps([str(email["To"]), email.get_content()]), file=file)
+                    text = email.get_body(preferencelist=("plain",))
+                    html = email.get_body(preferencelist=("html",))
+                    print(json.dumps([str(email["To"]), text.get_content() if text else "",
+                                      html.get_content() if html else "", str(email["Subject"])]), file=file)
             self.wfile.write(b"250 OK\r\n")
 
 

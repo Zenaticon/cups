@@ -59,9 +59,25 @@ function mailbox() {
     .map((line) => JSON.parse(line));
 }
 function link(name) {
-  const body = mailbox().findLast(
-    ([email, body]) => email === name + "@example.com" && body.includes(origin),
-  )?.[1];
+  const message = mailbox().findLast(
+    ([email, body, , subject]) =>
+      email === name + "@example.com" &&
+      body.includes(origin) &&
+      !subject.includes("Starea imprimantei"),
+  );
+  assert.ok(message, "Missing verification message");
+  const [, body, html, subject] = message;
+  assert.ok(subject.startsWith("PrintHub · "));
+  assert.match(html, /<html[^>]+lang="ro"/);
+  assert.ok(
+    html.includes(
+      'href="' + body.match(/http:\S+/)[0].replaceAll("&", "&amp;") + '"',
+    ),
+    "HTML action matches the plain-text link",
+  );
+  const deadline =
+    name === "carmen" || name === "new" ? "24 de ore" : "într-o oră";
+  assert.ok(body.includes(deadline) && html.includes(deadline));
   const url = new URL(body.match(/http:\S+/)[0]);
   assert.equal(url.origin, origin);
   return url;
@@ -90,6 +106,11 @@ test("First session, registration gate, ownership and PDF lifecycle", async () =
     const res = await fetch(origin + path, { redirect: "manual" });
     assert.equal(res.status, 307);
     assert.equal(res.headers.get("location"), "/login");
+  }
+  for (const path of ["/termeni", "/privacy", "/cookies"]) {
+    const res = await fetch(origin + path, { redirect: "manual" });
+    assert.equal(res.status, 200);
+    assert.match(await res.text(), /Preferințe cookie/);
   }
   await alice(panel("snapshot"), {}, 401);
   await admin(signup, account("owner"), 403);
@@ -173,6 +194,16 @@ test("First session, registration gate, ownership and PDF lifecycle", async () =
     for (let i = 0; i < 24 && deliveries() === before; i++)
       await new Promise((r) => setTimeout(r, 1000));
     assert.equal(deliveries(), before + 1);
+    const [, text, html] = mailbox().findLast(
+      ([recipient, , , subject]) =>
+        recipient === "carmen@example.com" &&
+        subject === "PrintHub · Starea imprimantei",
+    );
+    assert.ok(
+      text.includes(origin + "/imprimante") &&
+        html.includes('href="' + origin + '/imprimante"'),
+    );
+    assert.ok(html.includes(printer));
     await admin(panel("snapshot"));
     assert.equal(deliveries(), before + 1);
   } finally {
@@ -190,6 +221,14 @@ test("First session, registration gate, ownership and PDF lifecycle", async () =
     },
     400,
   );
+  await carmen(panel("preferences"), {
+    channel: "browser",
+    enabled: true,
+    localOnly: true,
+  });
+  assert.equal((await carmen(panel("snapshot"))).prefs.browser, true);
+  await carmen(panel("preferences"), { channel: "browser", enabled: false });
+  assert.equal((await carmen(panel("snapshot"))).prefs.browser, false);
   await carmen(panel("profile"), {
     username: "carm",
     email: "new@example.com",
@@ -209,6 +248,7 @@ test("First session, registration gate, ownership and PDF lifecycle", async () =
   assert.equal(pdf.toString("ascii", 0, 5), "%PDF-");
   const job = await alice(panel("print"), pdf, 200, {
     "content-type": "application/pdf",
+    "user-agent": "Mozilla/5.0 (Android; Mobile)",
     "x-document": encodeURIComponent(
       JSON.stringify({ title: "demo.pdf", printer, copies: 1 }),
     ),
@@ -217,6 +257,7 @@ test("First session, registration gate, ownership and PDF lifecycle", async () =
   assert.ok(
     all.some((j) => j.id === job.id && j.author === "alice" && j.state === 3),
   );
+  assert.equal(all.find((j) => j.id === job.id).source, "Mobil");
   assert.ok(all.some((j) => j.id === sample.id && j.author === "owner"));
   assert.deepEqual((await bob(panel("snapshot"))).jobs, []);
   assert.deepEqual(
@@ -247,9 +288,48 @@ test("First session, registration gate, ownership and PDF lifecycle", async () =
   assert.equal(canceled.state, 7);
   await alice(panel("delete"), copy);
   await admin(panel("preview"), copy, 404);
-  await admin(panel("delete"), job);
+  // Age just one document in the isolated database. CUPS timestamps remain unchanged.
+  const older = await alice(panel("reprint"), job);
+  execFileSync("docker", [
+    "exec",
+    process.env.PRINTHUB_TEST_CONTAINER || "ph-v3",
+    "python3",
+    "-c",
+    "import sys,sqlite3; db=sqlite3.connect('/app/data/printhub.db'); db.execute('UPDATE documents SET created=created-8*86400 WHERE id=?',(sys.argv[1],)); db.commit()",
+    older.id,
+  ]);
+  await alice(panel("prune"), { days: 7 }, 400);
+  await alice(panel("prune"), { days: 2, confirm: true }, 400);
+  await alice(panel("wipe"), { confirm: true, id: owner.id }, 400);
+  await admin(panel("wipe"), { confirm: true, owner: owner.id }, 400);
+  for (const days of [30, 60, 90])
+    assert.equal(
+      (await alice(panel("prune"), { days, confirm: true })).removed,
+      0,
+    );
+  assert.equal(
+    (await alice(panel("prune"), { days: 7, confirm: true })).removed,
+    1,
+  );
+  await alice(panel("preview"), older, 404);
+  assert.deepEqual(await alice(panel("preview"), job), pdf);
+  assert.equal((await admin(panel("wipe"), { confirm: true })).removed, 1);
+  await admin(panel("preview"), sample, 404);
+  assert.deepEqual(await alice(panel("preview"), job), pdf);
+  assert.equal(
+    (await alice(panel("prune"), { days: 1, confirm: true })).removed,
+    0,
+  );
+  assert.equal((await alice(panel("wipe"), { confirm: true })).removed, 1);
+  assert.equal((await alice(panel("wipe"), { confirm: true })).removed, 0);
+  const leftover = (await admin(panel("snapshot"))).jobs;
+  assert.ok(
+    !leftover.some((j) => [older.cups, sample.cups, job.cups].includes(j.cups)),
+  );
+  const last = await admin(panel("test"), { printer });
+  await admin(panel("delete"), last);
   await alice(panel("preview"), job, 404);
-  await admin(panel("delete"), sample);
+
   const multi = await PDFDocument.create();
   for (const w of [100, 120, 180]) multi.addPage([w, 220]);
   const body = Buffer.from(await multi.save());

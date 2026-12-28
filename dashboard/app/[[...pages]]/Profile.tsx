@@ -1,4 +1,6 @@
 "use client";
+import * as ui from "@/app/ui";
+import { localAlerts, saveBrowserAlerts } from "@/lib/browser-alerts";
 import { useState, type FormEvent } from "react";
 import { Button, Input, Switch } from "@heroui/react";
 import { Bell, Mail, Trash2, UserRound, KeyRound } from "lucide-react";
@@ -16,9 +18,10 @@ export function Identity({
 }) {
   return (
     <>
-      <label>
+      <label className={ui.label}>
         Nume utilizator
         <Input
+          className={ui.input}
           name="username"
           required
           minLength={3}
@@ -28,9 +31,10 @@ export function Identity({
           autoComplete="off"
         />
       </label>
-      <label>
+      <label className={ui.label}>
         Email
         <Input
+          className={ui.input}
           name="email"
           type="email"
           required
@@ -82,41 +86,45 @@ export function Profile({ user, mail }: { user: Viewer; mail: boolean }) {
     }
   }
   return (
-    <section className="box">
-      <div className="setting">
+    <section className={ui.box}>
+      <div className={ui.setting}>
         <UserRound />
         <div>
-          <h2>Date personale</h2>
-          <p>
+          <h2 className={ui.heading}>Date personale</h2>
+          <p className="text-dim">
             {user.emailVerified
               ? "Adresă de email verificată."
               : "Adresă de email neverificată."}
           </p>
         </div>
-        {!user.emailVerified && mail && (
+        <div className={ui.actions}>
+          {!user.emailVerified && mail && (
+            <Button
+              variant="secondary"
+              isDisabled={busy}
+              onPress={() => void submit()}
+            >
+              Verifică emailul
+            </Button>
+          )}
           <Button
             variant="secondary"
-            isDisabled={busy}
-            onPress={() => void submit()}
+            onPress={() => {
+              setError("");
+              setEdit("profile");
+            }}
           >
-            Verifică emailul
+            Editează profilul
           </Button>
-        )}
-        <Button
-          variant="secondary"
-          onPress={() => {
-            setError("");
-            setEdit("profile");
-          }}
-        >
-          Editează profilul
-        </Button>
+        </div>
       </div>
-      <div className="setting">
+      <div className={ui.setting}>
         <KeyRound />
         <div>
-          <h2>Parolă</h2>
-          <p>Schimbarea parolei închide celelalte sesiuni.</p>
+          <h2 className={ui.heading}>Parolă</h2>
+          <p className="text-dim">
+            Schimbarea parolei închide celelalte sesiuni.
+          </p>
         </div>
         <Button
           variant="secondary"
@@ -129,18 +137,18 @@ export function Profile({ user, mail }: { user: Viewer; mail: boolean }) {
         </Button>
       </div>
       {!mail && (
-        <p className="note">
+        <p className={ui.note}>
           Gmail SMTP este neconfigurat. Verificarea și schimbarea adresei sunt
           indisponibile.
         </p>
       )}
       {info && (
-        <p role="status" className="note">
+        <p role="status" className={ui.note}>
           {info}
         </p>
       )}
       {!edit && error && (
-        <p role="alert" className="alert">
+        <p role="alert" className={ui.alert}>
           {error}
         </p>
       )}
@@ -152,27 +160,29 @@ export function Profile({ user, mail }: { user: Viewer; mail: boolean }) {
             setEdit("");
           }}
         >
-          <form className="fields" onSubmit={submit}>
+          <form className={ui.fields} onSubmit={submit}>
             {edit === "profile" ? (
               <>
                 <Identity user={user} />
-                <label>
+                <label className={ui.label}>
                   Parola curentă pentru schimbarea adresei
                   <Input
+                    className={ui.input}
                     name="password"
                     type="password"
                     autoComplete="current-password"
                   />
                 </label>
-                <small>
+                <small className="block text-xs text-dim">
                   Adresa actuală rămâne activă până la confirmarea celei noi.
                 </small>
               </>
             ) : (
               <>
-                <label>
+                <label className={ui.label}>
                   Parola curentă
                   <Input
+                    className={ui.input}
                     name="current"
                     type="password"
                     autoComplete="current-password"
@@ -183,7 +193,7 @@ export function Profile({ user, mail }: { user: Viewer; mail: boolean }) {
               </>
             )}
             {error && (
-              <p className="alert" role="alert">
+              <p className={ui.alert} role="alert">
                 {error}
               </p>
             )}
@@ -197,6 +207,53 @@ export function Profile({ user, mail }: { user: Viewer; mail: boolean }) {
   );
 }
 
+export function PreferenceSwitch({
+  label,
+  selected,
+  disabled,
+  save,
+}: {
+  label: string;
+  selected: boolean;
+  disabled?: boolean;
+  save: (enabled: boolean) => Promise<void>;
+}) {
+  const [pending, setPending] = useState<boolean>(),
+    [error, setError] = useState("");
+  async function toggle(value: boolean) {
+    setPending(value);
+    setError("");
+    try {
+      await save(value);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPending(undefined);
+    }
+  }
+  return (
+    <>
+      <Switch
+        aria-label={label}
+        isSelected={pending ?? selected}
+        isDisabled={disabled || pending !== undefined}
+        onChange={(v) => void toggle(v)}
+      >
+        <Switch.Content aria-label={label}>
+          <Switch.Control>
+            <Switch.Thumb />
+          </Switch.Control>
+        </Switch.Content>
+      </Switch>
+      {error && (
+        <p role="alert" className={ui.alert}>
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
 export function Alerts({
   user,
   snapshot,
@@ -206,83 +263,90 @@ export function Alerts({
   snapshot: Snapshot;
   refresh: () => Promise<void>;
 }) {
-  const [busy, setBusy] = useState(false),
+  const [local, setLocal] = useState(() => localAlerts(user.id));
+  const [retrying, setRetrying] = useState(false),
     [error, setError] = useState("");
-  async function toggle(channel: string, enabled: boolean) {
-    setBusy(true);
+  const unavailable = !user.emailVerified || !snapshot.mail;
+  async function browser(enabled: boolean) {
     setError("");
+    setLocal(await saveBrowserAlerts(user.id, enabled, snapshot.publicKey));
+    await refresh();
+  }
+  async function retry() {
+    if (retrying) return;
+    setRetrying(true);
     try {
-      let subscription;
-      if (channel === "browser" && enabled) {
-        if (!(
-          "Notification" in window &&
-          "serviceWorker" in navigator &&
-          "PushManager" in window
-        ))
-          throw Error(
-            "Acest browser nu permite notificări push. Pe iPhone, instalează aplicația pe ecranul principal.",
-          );
-        if ((await Notification.requestPermission()) !== "granted")
-          throw Error("Permite notificările în setările browserului.");
-        await navigator.serviceWorker.register("/notifications.js");
-        const { pushManager } = await navigator.serviceWorker.ready;
-        subscription =
-          (await pushManager.getSubscription()) ||
-          (await pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: snapshot.publicKey,
-          }));
-      }
-      await call("preferences", { channel, enabled, subscription });
-      await refresh();
+      await browser(true);
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(false);
+      setRetrying(false);
     }
   }
   return (
-    <section className="box">
-      {(["browser", "email"] as const).map((channel) => {
-        const browser = channel === "browser",
-          selected = browser
-            ? snapshot.prefs.browser
-            : snapshot.prefs.emailAlert;
-        const label = browser
-          ? "Notificări în browser"
-          : "Notificări prin email";
-        const unavailable = !browser && (!user.emailVerified || !snapshot.mail);
-        return (
-          <div key={channel} className="setting">
-            {browser ? <Bell /> : <Mail />}
-            <div>
-              <h2>{label}</h2>
-              <p>
-                {unavailable
-                  ? "Necesită Gmail SMTP și o adresă verificată."
-                  : "La schimbarea stării imprimantei implicite."}
-              </p>
-            </div>
-            <Switch
-              aria-label={label}
-              isDisabled={busy || (unavailable && !selected)}
-              isSelected={selected}
-              onChange={(v) => void toggle(channel, v)}
-            >
-              <Switch.Content aria-label={label}>
-                <Switch.Control>
-                  <Switch.Thumb />
-                </Switch.Control>
-              </Switch.Content>
-            </Switch>
-          </div>
-        );
-      })}
-      {error && (
-        <p role="alert" className="alert">
-          {error}
-        </p>
+    <section className={ui.box}>
+      <div className={ui.setting}>
+        <Bell />
+        <div>
+          <h2 className={ui.heading}>Notificări în browser</h2>
+          <p className="text-dim">
+            La schimbarea stării imprimantei implicite.
+          </p>
+        </div>
+        <PreferenceSwitch
+          label="Notificări în browser"
+          selected={snapshot.prefs.browser}
+          disabled={retrying}
+          save={browser}
+        />
+      </div>
+      {local && snapshot.prefs.browser && (
+        <div className="grid gap-[9px] border-b border-line px-4 pb-[18px] text-[13px] wrap-anywhere panel:px-[22px] [&_.button]:justify-self-end">
+          <p role="status">
+            Serviciul push nu este disponibil. Notificările locale funcționează
+            doar cât timp PrintHub este deschis și browserul permite
+            actualizări.
+          </p>
+          <p className="text-dim">
+            În Brave, deschide <code>brave://settings/privacy</code>, activează
+            „Use Google services for push messaging”, repornește Brave și
+            permite notificările pentru acest site.
+          </p>
+          <Button
+            size="sm"
+            variant="secondary"
+            isDisabled={retrying}
+            onPress={() => void retry()}
+          >
+            {retrying ? "Se conectează…" : "Reîncearcă activarea push"}
+          </Button>
+          {error && (
+            <p role="alert" className={ui.alert}>
+              {error}
+            </p>
+          )}
+        </div>
       )}
+      <div className={ui.setting}>
+        <Mail />
+        <div>
+          <h2 className={ui.heading}>Notificări prin email</h2>
+          <p className="text-dim">
+            {unavailable
+              ? "Necesită Gmail SMTP și o adresă verificată."
+              : "La schimbarea stării imprimantei implicite."}
+          </p>
+        </div>
+        <PreferenceSwitch
+          label="Notificări prin email"
+          selected={snapshot.prefs.emailAlert}
+          disabled={unavailable && !snapshot.prefs.emailAlert}
+          save={async (enabled) => {
+            await call("preferences", { channel: "email", enabled });
+            await refresh();
+          }}
+        />
+      </div>
     </section>
   );
 }
@@ -314,14 +378,14 @@ export function DeleteDialog({
   }
   return (
     <Panel title={"Ștergi contul " + target.username + "?"} close={close}>
-      <form className="fields" onSubmit={submit}>
-        <p>
+      <form className={ui.fields} onSubmit={submit}>
+        <p className="text-dim">
           Toate documentele, lucrările PrintHub și datele contului vor fi șterse
           definitiv, inclusiv din coada CUPS.
         </p>
         <Password label="Confirmă cu parola ta" />
         {error && (
-          <p role="alert" className="alert">
+          <p role="alert" className={ui.alert}>
             {error}
           </p>
         )}
@@ -335,11 +399,13 @@ export function DeleteDialog({
 export function DeleteAccount({ user }: { user: Viewer }) {
   const [opened, setOpen] = useState(false);
   return (
-    <section className="box setting danger">
+    <section className={`${ui.box} ${ui.setting} ${ui.danger}`}>
       <Trash2 />
       <div>
-        <h2>Ștergere cont</h2>
-        <p>Elimină definitiv contul și toate documentele tale.</p>
+        <h2 className={ui.heading}>Ștergere cont</h2>
+        <p className="text-dim">
+          Elimină definitiv contul și toate documentele tale.
+        </p>
       </div>
       <Button variant="danger" onPress={() => setOpen(true)}>
         Șterge contul
