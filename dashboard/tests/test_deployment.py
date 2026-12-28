@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def docker_json(*args, tag=""):
-    config = dict(os.environ, PI_LAN_IP="127.0.0.1", PRINTER_USB_BUS="001",
+    config = dict(os.environ, PI_LAN_IP="127.0.0.1",
                   CUPS_ADMIN_PASSWORD="test-only", BETTER_AUTH_URL="http://localhost:3000",
                   PRINTHUB_IMAGE_TAG=tag)
     return json.loads(subprocess.check_output(
@@ -25,6 +25,18 @@ def compose(name, tag=""):
 
 @unittest.skipUnless(shutil.which("docker"), "Requires Docker Compose and Buildx")
 class RemoteBuild(unittest.TestCase):
+    def test_coolify_usb_paths_are_literal_before_interpolation(self):
+        for name in ("coolify", "pi"):
+            with self.subTest(name=name):
+                raw = docker_json("compose", "--env-file", "/dev/null", "-f",
+                                  f"docker-compose.{name}.yaml", "config",
+                                  "--no-interpolate", "--format", "json")
+                volumes = raw["services"]["cups"]["volumes"]
+                usb, = [v for v in volumes if isinstance(v, dict) and v["type"] == "bind"]
+                self.assertRegex(usb["source"], r"^/dev/bus/usb/[0-9]{3}$")
+                self.assertEqual(usb["target"], usb["source"])
+                self.assertTrue(usb["read_only"])
+
     def test_same_runtime_without_local_builds(self):
         original = compose("coolify")
         pi = compose("pi")
