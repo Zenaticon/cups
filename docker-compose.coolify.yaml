@@ -6,9 +6,18 @@ services:
     restart: unless-stopped
     ports:
       - "${PI_LAN_IP:?Set PI_LAN_IP}:631:631"
-    devices:
-      - "${PRINTER_USB:?Set PRINTER_USB}:${PRINTER_USB:?Set PRINTER_USB}:rw"
+    # USB device numbers change at reconnect. Expose only the selected bus,
+    # without granting permission to create additional device nodes.
+    device_cgroup_rules:
+      - "c 189:* rw"
+    cap_drop: [MKNOD]
     volumes:
+      - type: bind
+        source: /dev/bus/usb/${PRINTER_USB_BUS:-001}
+        target: /dev/bus/usb/${PRINTER_USB_BUS:-001}
+        read_only: true
+        bind:
+          create_host_path: false
       - cups-config:/etc/cups
       - cups-logs:/var/log/cups
       - cups-runtime:/run/cups
