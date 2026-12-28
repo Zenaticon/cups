@@ -2,4 +2,5 @@
 .mailmap export-ignore
 examples/testfile.pcl -text
 examples/testfile.txt -text
-scripts export-ignore
+# Only exclude the repository's helper scripts. PrintHub builds need dashboard/scripts.
+/scripts export-ignore

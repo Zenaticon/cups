@@ -1,9 +1,11 @@
 """Check the two-host deployment without SSH, a running daemon or a registry."""
+import io
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import tarfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,6 +23,18 @@ def docker_json(*args, tag=""):
 def compose(name, tag=""):
     return docker_json("compose", "--env-file", "/dev/null", "-f",
                        f"docker-compose.{name}.yaml", "config", "--format", "json", tag=tag)
+
+
+class BuildArchive(unittest.TestCase):
+    def test_remote_archive_includes_dashboard_scripts_only(self):
+        # scripts/build-pi sends the committed tree, not the working directory.
+        archive = subprocess.check_output(
+            ["git", "archive", "--format=tar", "HEAD", "dashboard", "scripts"],
+            cwd=ROOT,
+        )
+        with tarfile.open(fileobj=io.BytesIO(archive)) as files:
+            self.assertIn("dashboard/scripts/pdf-assets.mjs", files.getnames())
+            self.assertNotIn("scripts/build-pi", files.getnames())
 
 
 @unittest.skipUnless(shutil.which("docker"), "Requires Docker Compose and Buildx")
