@@ -170,6 +170,9 @@ export default function Dashboard({
   }
   useEffect(() => {
     void refresh();
+  }, []);
+  const printing = data.printers.some((p) => p.state === 4);
+  useEffect(() => {
     const update = () => {
       if (
         (!document.hidden || (lastPrinter.current && localAlerts(user.id))) &&
@@ -177,13 +180,13 @@ export default function Dashboard({
       )
         void refresh();
     };
-    const timer = setInterval(update, 12000);
+    const timer = setInterval(update, printing ? 4000 : 12000);
     document.addEventListener("visibilitychange", update);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", update);
     };
-  }, []);
+  }, [printing, user.id]);
   useEffect(() => {
     if (!file) {
       setUrl("");

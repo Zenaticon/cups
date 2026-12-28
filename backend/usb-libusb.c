@@ -41,6 +41,7 @@ typedef struct usb_printer_s		/**** USB Printer Data ****/
   int			conf,		/* Configuration */
 			origconf,	/* Original configuration */
 			iface,		/* Interface */
+			status_iface,	/* Printer class interface for GET_PORT_STATUS, or -1 */
 			altset,		/* Alternate setting */
 			write_endp,	/* Write endpoint */
 			read_endp,	/* Read endpoint */
@@ -972,6 +973,15 @@ find_device(usb_cb_t   cb,		/* I - Callback function */
 	    printer.device   = device;
 	    printer.conf     = conf;
 	    printer.iface    = iface;
+	    /* Limit status polling to the Canon G2010. The request takes the
+	       USB interface number, not the index in the descriptor array. */
+	    printer.status_iface = -1;
+	    if (devdesc.idVendor == 0x04a9 && devdesc.idProduct == 0x183a)
+	    {
+	      altptr = confptr->interface[iface].altsetting + printer.altset;
+	      if (altptr->bInterfaceClass == LIBUSB_CLASS_PRINTER)
+	        printer.status_iface = altptr->bInterfaceNumber;
+	    }
 	    printer.protocol = protocol;
 	    printer.handle   = NULL;
 
@@ -1909,6 +1919,46 @@ static void *read_thread(void *reference)
 
 
 /*
+ * 'check_paper()' - Read the USB Printer Class Paper Empty bit from the
+ * already claimed interface. Return the delay before the next check, or
+ * zero if the device is gone or doesn't support the request.
+ */
+
+static int
+check_paper(usb_printer_t *printer, int *empty)
+{
+  unsigned char port;
+  int result = libusb_control_transfer(printer->handle,
+      LIBUSB_REQUEST_TYPE_CLASS | LIBUSB_ENDPOINT_IN | LIBUSB_RECIPIENT_INTERFACE,
+      1 /* GET_PORT_STATUS */, 0, (uint16_t)printer->status_iface, &port, 1, 500);
+
+  if (result != 1 || port == 0xff)
+  {
+    fprintf(stderr, "DEBUG: USB GET_PORT_STATUS unavailable (result=%d).\n", result);
+    if (result == LIBUSB_ERROR_PIPE || result == LIBUSB_ERROR_NO_DEVICE ||
+        result == 1 /* invalid 0xff */)
+      return (0);
+
+    /* A printer waking from standby can temporarily time out. */
+    return (10);
+  }
+
+  if (*empty != ((port & 0x20) != 0))
+  {
+    fprintf(stderr, "DEBUG: USB GET_PORT_STATUS 0x%02x.\n", port);
+    if (port & 0x20)
+      fputs("STATE: +media-empty-warning\n", stderr);
+    else if (*empty > 0)
+      fputs("STATE: -media-empty-warning\n", stderr);
+
+    *empty = (port & 0x20) != 0;
+  }
+
+  return (2);
+}
+
+
+/*
  * 'sidechannel_thread()' - Handle side-channel requests.
  */
 
@@ -1919,18 +1969,44 @@ sidechannel_thread(void *reference)
   cups_sc_status_t	status;		/* Request/response status */
   char			data[2048];	/* Request/response data */
   int			datalen;	/* Request/response data size */
+  int			empty = -1, channel_open = 1;
+  int			monitor = g.printer->status_iface >= 0;
+  time_t		next_check = 0;
 
 
   (void)reference;
 
   do
   {
+    /* A bulk write may block until the user loads paper. Poll independently
+       of the write loop, even if the filter closes its side of the channel. */
+    if (monitor && time(NULL) >= next_check)
+    {
+      int delay = check_paper(g.printer, &empty);
+
+      monitor = delay > 0;
+      next_check = time(NULL) + delay;
+    }
+
+    if (!channel_open)
+    {
+      if (!monitor)
+        break;
+      sleep(1);
+      continue;
+    }
+
     datalen = sizeof(data);
 
     if (cupsSideChannelRead(&command, &status, data, &datalen, 1.0))
     {
       if (status == CUPS_SC_STATUS_TIMEOUT)
 	continue;
+      else if (monitor)
+      {
+        channel_open = 0;
+        continue;
+      }
       else
 	break;
     }
@@ -2008,7 +2084,7 @@ sidechannel_thread(void *reference)
 	  fputs("DEBUG: CUPS_SC_CMD_GET_STATE received from driver...\n",
 		stderr);
 
-	  data[0] = CUPS_SC_STATE_ONLINE;
+	  data[0] = CUPS_SC_STATE_ONLINE | (empty > 0 ? CUPS_SC_STATE_MEDIA_EMPTY : 0);
 	  cupsSideChannelWrite(command, CUPS_SC_STATUS_OK, data, 1, 1.0);
 
 	  fprintf(stderr,
@@ -2042,6 +2118,9 @@ sidechannel_thread(void *reference)
     }
   }
   while (!g.sidechannel_thread_stop);
+
+  if (empty > 0)
+    fputs("STATE: -media-empty-warning\n", stderr);
 
   pthread_mutex_lock(&g.sidechannel_thread_mutex);
   g.sidechannel_thread_done = 1;

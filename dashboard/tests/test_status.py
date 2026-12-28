@@ -1,6 +1,13 @@
+import sys
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
 
-from device_status import job_ink, job_state, same_device, status, supported
+from device_status import canon_present, job_ink, job_state, same_device, status, supported
+
+with patch.dict(sys.modules, {"cups": Mock()}):
+    import bridge
 
 
 class Hardware(unittest.TestCase):
@@ -16,6 +23,73 @@ class Hardware(unittest.TestCase):
         self.assertEqual(status(ready, self.uri, {}), ("Deconectată", True))
         self.assertEqual(status(ready, self.uri, None), ("Conexiune USB neverificată", True))
         self.assertEqual(status(ready, self.uri, [self.uri]), ("Disponibilă", False))
+
+    def test_canon_serial_presence_does_not_depend_on_usb_device_number(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertIsNone(canon_present(self.uri, root))
+            (root / "usb1").mkdir()
+            printer = root / "1-1.3"
+            printer.mkdir()
+            for key, value in (("idVendor", "04a9"), ("idProduct", "183a"), ("serial", "F1")):
+                (printer / key).write_text(value + "\n")
+            self.assertTrue(canon_present(self.uri, root))
+            self.assertFalse(canon_present(self.uri.replace("F1", "F2"), root))
+            self.assertIsNone(canon_present("usb://Canon/G2010%20series", root))
+            (printer / "serial").unlink()
+            self.assertIsNone(canon_present(self.uri, root))
+
+    def test_busy_usb_interface_is_not_proof_of_disconnection(self):
+        active = {"printer-state": 4, "printer-state-message": "Printing page 2, 11%",
+                  "printer-state-reasons": ["none"]}
+        self.assertEqual(status(active, self.uri, {}), ("Se imprimă", False))
+        self.assertEqual(status({**active, "usb-present": False}, self.uri, None), ("Deconectată", True))
+        active["printer-state-reasons"] = ["connecting-to-device"]
+        self.assertEqual(status(active, self.uri, None), ("Se conectează", True))
+        active["printer-state-reasons"] = ["media-empty-warning"]
+        self.assertEqual(status(active, self.uri, {}), ("Fără hârtie", True))
+        active["printer-state-reasons"] = ["offline-report"]
+        self.assertEqual(status(active, self.uri, None), ("Deconectată", True))
+
+    @patch.object(bridge, "canon_present", return_value=True)
+    def test_wakeup_and_unplug_with_active_queue(self, presence):
+        c = Mock()
+        c.getPrinters.return_value = {"Canon": {"device-uri": self.uri, "printer-state": 3}}
+        c.getJobs.return_value = {}
+
+        def snapshot(state, message):
+            c.getPrinterAttributes.return_value = {"printer-state": state, "printer-state-message": message}
+            return bridge.execute(c, {"action": "snapshot"})["printers"][0]["status"]
+
+        self.assertEqual(snapshot(3, ""), "Disponibilă")
+        self.assertEqual(snapshot(4, "Waiting for printer to become available."), "Se conectează")
+        self.assertEqual(snapshot(4, "Printing page 1, 16%"), "Se imprimă")
+        presence.return_value = None  # sysfs unavailable, busy interface
+        self.assertEqual(snapshot(4, "Printing page 1, 20%"), "Se imprimă")
+        presence.return_value = False
+        self.assertEqual(snapshot(4, "Printing page 1, 20%"), "Deconectată")
+        c.getDevices.assert_not_called()
+
+    @patch.object(bridge, "canon_present", return_value=None)
+    def test_snapshot_uses_only_current_jobs_for_this_queue(self, _presence):
+        c = Mock()
+        c.getPrinters.side_effect = lambda: {"Canon": {"device-uri": self.uri, "printer-state": 4}}
+        c.getPrinterAttributes.return_value = {"printer-state-reasons": ["none"]}
+        c.getDefault.return_value = "Canon"
+        def snapshot(state, **attrs):
+            c.getJobs.return_value = {1: {"job-printer-uri": "ipp://localhost/printers/Canon",
+                                          "job-state": state, **attrs}}
+            return bridge.execute(c, {"action": "snapshot"})["printers"][0]["status"]
+
+        for field in bridge.JOB_REPORTS:
+            self.assertEqual(snapshot(6, **{field: "media-needed"}), "Fără hârtie")
+            self.assertIn(field, c.getJobs.call_args.kwargs["requested_attributes"])
+        self.assertEqual(snapshot(5, **{"job-state-message": "Out of paper"}), "Fără hârtie")
+        for state in (3, 4, 7, 8, 9):
+            self.assertEqual(snapshot(state, **{"job-state-message": "Out of paper"}), "Se imprimă")
+        self.assertEqual(snapshot(5, **{"job-printer-uri": "ipp://localhost/printers/Other",
+                                        "job-state-reasons": ["media-needed"]}), "Se imprimă")
+        c.getDevices.assert_not_called()
 
     def test_faults_override_processing(self):
         for reason, label in [("media-empty-error", "Fără hârtie"), ("media-jam", "Hârtie blocată"),

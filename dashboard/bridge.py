@@ -6,12 +6,15 @@ import sys
 import tempfile
 from urllib.parse import unquote
 import cups
-from device_status import COMMANDS, supported, same_device, status, job_state, job_ink
+from device_status import (COMMANDS, canon_present, job_ink, job_state, processing,
+                           same_device, status, strings, supported)
 
+JOB_REPORTS = ("job-state-reasons", "job-state-message",
+               "job-printer-state-reasons", "job-printer-state-message")
 FIELDS = ["job-id", "job-name", "job-originating-user-name", "job-printer-uri", "job-state",
           "time-at-creation", "time-at-completed", "job-media-sheets-completed",
-          "job-k-octets", "job-state-reasons", "job-impressions", "job-impressions-completed",
-          "job-ink-consumption", "job-ink-consumption-ml", "job-state-message", "job-uuid", "document-format"]
+          "job-k-octets", *JOB_REPORTS, "job-impressions", "job-impressions-completed",
+          "job-ink-consumption", "job-ink-consumption-ml", "job-uuid", "document-format"]
 OPTIONS = ("PageSize", "ColorModel", "StpQuality", "Resolution", "Duplex", "MediaType")
 
 
@@ -26,13 +29,11 @@ def attributes(c, name):
         "printer-alert-description", "printer-commands"])
 
 
-def device(c, name, p, devices):
-    attrs = attributes(c, name)
-    p = {**p, **attrs}
+def device(name, p, devices):
     label, blocked = status(p, p.get("device-uri", ""), devices)
-    return dict(name=name, status=label, blocked=blocked, commands=supported(attrs), info=p.get("printer-info", ""), model=p.get("printer-make-and-model", ""),
+    return dict(name=name, status=label, blocked=blocked, commands=supported(p), info=p.get("printer-info", ""), model=p.get("printer-make-and-model", ""),
                 connection=p.get("device-uri", "").split(":")[0].upper(),
-                state=p.get("printer-state", 0), accepting=attrs.get("printer-is-accepting-jobs", False),
+                state=p.get("printer-state", 0), accepting=p.get("printer-is-accepting-jobs", False),
                 shared=p.get("printer-is-shared", False), message=p.get("printer-state-message", ""))
 
 
@@ -78,19 +79,27 @@ def execute(c, data):
     name = data.get("printer")
     if action == "snapshot":
         jobs = c.getJobs(which_jobs="all", requested_attributes=FIELDS)
-        printers = c.getPrinters()
+        printers = {n: {**p, **attributes(c, n)} for n, p in c.getPrinters().items()}
         for attrs in jobs.values():
-            if job_state(attrs) == 5:
+            state = job_state(attrs)
+            if state in (5, 6):  # processing or processing-stopped
                 queue = unquote(attrs.get("job-printer-uri", "").split("/")[-1])
                 if queue in printers:
-                    printers[queue]["current-job-status"] = attrs.get("job-state-message", "")
+                    if state == 5:
+                        printers[queue]["processing-job"] = True
+                    reports = printers[queue].setdefault("current-job-status", [])
+                    for key in JOB_REPORTS:
+                        reports.extend(strings(attrs.get(key)))
         devices = None
-        if any(p.get("device-uri", "").startswith("usb://") for p in printers.values()):
+        usb = [p for p in printers.values() if p.get("device-uri", "").startswith("usb://")]
+        for p in usb:
+            p["usb-present"] = canon_present(p["device-uri"])
+        if any(p["usb-present"] is None and not processing(p) for p in usb):
             try:
                 devices = c.getDevices(include_schemes=["usb"])
             except (cups.IPPError, RuntimeError):
                 pass
-        return dict(printers=[device(c, n, p, devices) for n, p in printers.items()], primary=c.getDefault(),
+        return dict(printers=[device(n, p, devices) for n, p in printers.items()], primary=c.getDefault(),
                     jobs=[job(k, j) for k, j in jobs.items()])
     if action == "purge":
         for item in data["jobs"]:
