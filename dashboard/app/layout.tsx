@@ -1,3 +1,4 @@
+import { Providers } from "./providers";
 import type { ReactNode } from "react";
 import "./globals.css";
 export const metadata = {
@@ -6,8 +7,10 @@ export const metadata = {
 };
 export default function Layout({ children }: { children: ReactNode }) {
   return (
-    <html lang="ro">
-      <body>{children}</body>
+    <html lang="ro" suppressHydrationWarning>
+      <body>
+        <Providers>{children}</Providers>
+      </body>
     </html>
   );
 }

@@ -12,6 +12,10 @@ export default async function Page({
   if (!user) redirect("/login");
   const { pages } = await params;
   const path = pages?.join("/") || "";
-  if (!["", "imprimante", "lucrari", "cont"].includes(path)) redirect("/");
-  return <Dashboard user={user} path={path} />;
+  if (
+    !(path === "utilizatori" && user.admin) &&
+    !["", "imprimante", "lucrari", "cont"].includes(path)
+  )
+    redirect("/");
+  return <Dashboard key={path} user={user} path={path} />;
 }

@@ -1,3 +1,4 @@
+import type { Prefs } from "./preferences";
 export type Printer = {
   name: string;
   model: string;
@@ -7,17 +8,33 @@ export type Printer = {
   accepting: boolean;
   shared: boolean;
   message: string;
+  status: string;
+  blocked: boolean;
+  commands: string[];
 };
 export type Job = {
   id: string;
   cups: number;
   title: string;
   author: string;
+  owner: string | null;
   printer: string;
   state: number;
   created: number;
   message: string;
   external: boolean;
+  pages: number | null;
+  bytes: number;
+  ink: string | null;
+};
+export type Member = {
+  id: string;
+  username: string;
+  email: string;
+  emailVerified: boolean;
+  allowed: string[] | null;
+  count: number;
+  admin: boolean;
 };
 export type Snapshot = {
   printers: Printer[];
@@ -25,6 +42,10 @@ export type Snapshot = {
   primary: string | null;
   signup: boolean;
   offline: boolean;
+  prefs: Prefs;
+  mail: boolean;
+  publicKey: string;
+  members: Member[];
 };
 export type Discovery = {
   devices: { uri: string; name: string }[];

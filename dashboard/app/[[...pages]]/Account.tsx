@@ -13,15 +13,21 @@ import { Button, Chip, Input, Switch } from "@heroui/react";
 import QRCode from "qrcode";
 import { auth } from "@/lib/client";
 import type { Viewer } from "@/lib/server";
-import { Panel, Password } from "../shared";
+import { Profile, Alerts, DeleteAccount } from "./Profile";
+import type { Snapshot } from "@/lib/model";
+import { Code, Panel, Password } from "../shared";
 
 export default function Account({
   user,
   signup,
+  snapshot,
+  refresh,
   toggle,
 }: {
   user: Viewer;
   signup: boolean;
+  snapshot: Snapshot;
+  refresh: () => Promise<void>;
   toggle: () => void;
 }) {
   const { data: keys, refetch, error: loadError } = auth.useListPasskeys();
@@ -104,6 +110,8 @@ export default function Account({
           {user.admin ? "Administrator" : "Utilizator"}
         </Chip>
       </section>
+      <Profile user={user} mail={snapshot.mail} />
+      <Alerts user={user} snapshot={snapshot} refresh={refresh} />
       {user.admin && (
         <section className="box setting">
           <Users />
@@ -180,6 +188,7 @@ export default function Account({
           </div>
         ))}
       </section>
+      {!user.admin && <DeleteAccount user={user} />}
       {mode && (
         <Panel
           close={close}
@@ -230,15 +239,7 @@ export default function Account({
                     <summary>Introdu cheia manual</summary>
                     <code>{secret}</code>
                   </details>
-                  <label>
-                    Cod de 6 cifre
-                    <Input
-                      name="code"
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      required
-                    />
-                  </label>
+                  <Code />
                 </>
               ) : (
                 <Password />

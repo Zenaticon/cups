@@ -12,7 +12,8 @@ WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000 PRINTHUB_DATA=/app/data
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
-COPY --chown=node:node bridge.py ./
+COPY --from=build --chown=node:node /app/public ./public
+COPY --chown=node:node bridge.py device_status.py ./
 RUN install -d -m 700 -o node -g node /app/data
 USER node
 EXPOSE 3000

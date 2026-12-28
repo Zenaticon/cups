@@ -1,5 +1,5 @@
 "use client";
-import { Button, Input } from "@heroui/react";
+import { Button, Input, InputOTP, REGEXP_ONLY_DIGITS } from "@heroui/react";
 import { Eye, EyeOff, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 export function Brand() {
@@ -172,5 +172,36 @@ export function PrinterArt() {
         ))}
       </g>
     </svg>
+  );
+}
+
+export function Code() {
+  return (
+    <div className="otp">
+      <p>Cod de 6 cifre</p>
+      <InputOTP
+        aria-label="Cod de 6 cifre"
+        name="code"
+        autoComplete="one-time-code"
+        inputMode="numeric"
+        minLength={6}
+        maxLength={6}
+        pattern={REGEXP_ONLY_DIGITS}
+        required
+        autoFocus
+      >
+        <InputOTP.Group>
+          {[0, 1, 2].map((i) => (
+            <InputOTP.Slot key={i} index={i} />
+          ))}
+        </InputOTP.Group>
+        <InputOTP.Separator />
+        <InputOTP.Group>
+          {[3, 4, 5].map((i) => (
+            <InputOTP.Slot key={i} index={i} />
+          ))}
+        </InputOTP.Group>
+      </InputOTP>
+    </div>
   );
 }

@@ -2,7 +2,12 @@ export default {
   output: "standalone",
   poweredByHeader: false,
   experimental: { cpus: 2 },
-  serverExternalPackages: ["better-auth", "@better-auth/passkey"],
+  serverExternalPackages: [
+    "better-auth",
+    "@better-auth/passkey",
+    "web-push",
+    "nodemailer",
+  ],
   async headers() {
     return [
       {

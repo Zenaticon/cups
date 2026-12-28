@@ -10,6 +10,9 @@ import {
   testPage,
 } from "@/lib/printing";
 
+import { userActions, account, extra } from "@/lib/members";
+import { ZodError } from "zod";
+let adding = false;
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "private, no-store" };
 const send = (data: unknown, status = 200) =>
@@ -47,13 +50,14 @@ export async function POST(req: Request) {
     if (action === "snapshot")
       return send({
         ...(await snapshot(db, user)),
+        ...extra(db, user),
         signup: user.admin && settings(db).signup,
       });
     if (action === "print") {
       const params = JSON.parse(
         decodeURIComponent(req.headers.get("x-document") || "{}"),
       );
-      const file = await normalize(await read(req, 20 * 1024 * 1024));
+      const file = await normalize(await read(req, 20 * 1024 * 1024), params);
       return send(
         await submit(
           db,
@@ -85,6 +89,8 @@ export async function POST(req: Request) {
         });
       return send(result);
     }
+    if (userActions.includes(action))
+      return send(await account(req, user, action, data));
     if (!user.admin) return send({ error: "Doar pentru administratori." }, 403);
     if (action === "registration" && typeof data.enabled === "boolean") {
       db.prepare("UPDATE panel SET signup=? WHERE id=1").run(
@@ -107,21 +113,32 @@ export async function POST(req: Request) {
       [
         "stop",
         "start",
-        "primary",
+        "maintenance",
         "reject",
         "accept",
         "remove",
         "share",
         "discover",
-        "add",
+
         "options",
         "defaults",
       ].includes(action)
     )
       return send(await bridge(action, data));
+    if (action === "add") {
+      if (adding) throw new Problem("Se configurează deja o imprimantă.", 409);
+      adding = true;
+      try {
+        return send(await bridge("add", data));
+      } finally {
+        adding = false;
+      }
+    }
     throw new Problem("Operație necunoscută.");
   } catch (e) {
     if (e instanceof Problem) return send({ error: e.message }, e.status);
+    if (e instanceof ZodError)
+      return send({ error: "Date sau abonament nevalid." }, 400);
     if (e instanceof SyntaxError) return send({ error: "Date invalide." }, 400);
     console.error(
       "Panel request failed:",

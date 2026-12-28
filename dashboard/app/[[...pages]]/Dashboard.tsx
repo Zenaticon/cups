@@ -17,7 +17,7 @@ import {
   Play,
   Pause,
   X,
-  UploadCloud,
+  UsersRound,
   Settings2,
   Star,
   Trash2,
@@ -40,6 +40,11 @@ import type {
   Settings as Preferences,
 } from "@/lib/model";
 import type { Viewer } from "@/lib/server";
+import { call } from "@/lib/panel-client";
+import { useTheme } from "next-themes";
+import { commands, states, nameOf, time, size } from "@/lib/display";
+import Users from "./Users";
+import PrintFields from "./PrintFields";
 import Account from "./Account";
 
 const tabs = [
@@ -62,18 +67,12 @@ const tabs = [
     Icon: ListOrdered,
   },
   { path: "cont", title: "Cont și securitate", text: "Setări", Icon: Settings },
-];
-const states = [
-  "Arhivată",
-  "",
-  "",
-  "În așteptare",
-  "Suspendată",
-  "Se imprimă",
-  "Oprită",
-  "Anulată",
-  "Eșuată",
-  "Finalizată",
+  {
+    path: "utilizatori",
+    title: "Utilizatori",
+    text: "Utilizatori",
+    Icon: UsersRound,
+  },
 ];
 const labels: Record<string, string> = {
   PageSize: "Format hârtie",
@@ -83,17 +82,6 @@ const labels: Record<string, string> = {
   Duplex: "Față-verso",
   MediaType: "Tip hârtie",
 };
-const nameOf = (p: Device) =>
-  p.info?.replaceAll("_", " ") || p.name.replaceAll("_", " ");
-const time = (s: number) =>
-  s
-    ? new Date(s * 1000).toLocaleString("ro-RO", {
-        day: "2-digit",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : "—";
 const inQueue = (j: Job) => j.state >= 3 && j.state < 7;
 const empty: Snapshot = {
   printers: [],
@@ -101,30 +89,16 @@ const empty: Snapshot = {
   primary: null,
   signup: false,
   offline: false,
+  mail: false,
+  publicKey: "",
+  members: [],
+  prefs: {
+    primaryName: null,
+    allowed: null,
+    browser: false,
+    emailAlert: false,
+  },
 };
-
-async function call<T>(
-  action: string,
-  params: Record<string, unknown> = {},
-  upload?: File,
-): Promise<T> {
-  const headers: Record<string, string> = { "x-printhub": "1" };
-  if (upload)
-    headers["x-document"] = encodeURIComponent(JSON.stringify(params));
-  const res = await fetch("/api/panel?action=" + action, {
-    method: "POST",
-    headers,
-    body: upload || JSON.stringify(params),
-  });
-  if (res.status === 401) {
-    window.location.replace("/login");
-    throw Error("Sesiune expirată.");
-  }
-  if (res.ok && action === "preview") return (await res.blob()) as T;
-  const result = await res.json();
-  if (!res.ok) throw Error(result.error || "Operația a eșuat.");
-  return result;
-}
 
 export default function Dashboard({
   user,
@@ -136,8 +110,10 @@ export default function Dashboard({
   const tab = tabs.findIndex((t) => t.path === path);
   const [data, setData] = useState<Snapshot>(empty),
     [loading, setLoading] = useState(true);
-  const [dark, setDark] = useState(false),
-    [search, setSearch] = useState(""),
+  const { theme, setTheme } = useTheme();
+  const [author, setAuthor] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState(false);
+  const [search, setSearch] = useState(""),
     [status, setStatus] = useState("");
   const [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
@@ -152,10 +128,12 @@ export default function Dashboard({
   const [settings, setSettings] = useState<Preferences>({});
   const [selected, setSelected] = useState<Job>();
   const [page, setPage] = useState(0);
-  const sequence = useRef(0);
+  const sequence = useRef(0),
+    fetching = useRef(false);
 
   async function refresh() {
     const id = ++sequence.current;
+    fetching.current = true;
     try {
       const latest = await call<Snapshot>("snapshot");
       if (id === sequence.current) {
@@ -169,16 +147,23 @@ export default function Dashboard({
     } catch {
       if (id === sequence.current) setOffline("Nu pot contacta PrintHub.");
     } finally {
-      if (id === sequence.current) setLoading(false);
+      if (id === sequence.current) {
+        fetching.current = false;
+        setLoading(false);
+      }
     }
   }
   useEffect(() => {
-    setDark(localStorage.getItem("theme") === "dark");
     void refresh();
-    const timer = setInterval(() => {
-      if (!document.hidden) void refresh();
-    }, 12000);
-    return () => clearInterval(timer);
+    const update = () => {
+      if (!document.hidden && !fetching.current) void refresh();
+    };
+    const timer = setInterval(update, 12000);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
   }, []);
   useEffect(() => {
     if (!file) {
@@ -253,8 +238,12 @@ export default function Dashboard({
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fields = Object.fromEntries(new FormData(e.currentTarget));
-    if (modal === "print" && file)
-      void run("print", { ...fields, title: file.name }, file);
+    if (modal === "print" && file && !invalid)
+      void run(
+        "print",
+        { ...fields, landscape: fields.landscape === "yes", title: file.name },
+        file,
+      );
     if (modal === "add")
       void run("add", { ...fields, shared: !!fields.shared });
     if (modal === "options")
@@ -270,8 +259,17 @@ export default function Dashboard({
     (j) =>
       new Date(j.created * 1000).toDateString() === new Date().toDateString(),
   ).length;
+  const primary = data.printers.find((p) => p.name === data.primary);
+  const others = data.printers.filter((p) => p.name !== data.primary);
+  const manage = data.printers.find((p) => p.name === chosen);
+  const selectedAuthor =
+    tab === 2 && user.admin
+      ? (author ?? (data.jobs.some((j) => j.owner === user.id) ? user.id : ""))
+      : "";
   const filtered = data.jobs.filter(
     (j) =>
+      (!selectedAuthor ||
+        selectedAuthor === (j.owner ?? "external:" + j.author)) &&
       (status === "active"
         ? inQueue(j)
         : !status || String(j.state) === status) &&
@@ -320,14 +318,14 @@ export default function Dashboard({
                 size="sm"
                 variant="soft"
                 color={
-                  paused ? "warning" : p.state === 4 ? "accent" : "success"
+                  p.blocked || offline
+                    ? "warning"
+                    : p.state === 4
+                      ? "accent"
+                      : "success"
                 }
               >
-                {paused
-                  ? "În pauză"
-                  : p.state === 4
-                    ? "Se imprimă"
-                    : "Disponibilă"}
+                {offline ? "Stare necunoscută" : p.status}
               </Chip>
               {data.primary === p.name && <small>Implicită</small>}
             </div>
@@ -358,6 +356,19 @@ export default function Dashboard({
                   {paused ? "Reia" : "Pauză"}
                 </Button>
               )}
+              {tab === 1 &&
+                p.name === data.primary &&
+                p.name !== data.prefs.primaryName && (
+                  <Button
+                    size="sm"
+                    className="subtle"
+                    isDisabled={busy}
+                    onPress={() => send("defaultPrinter")}
+                  >
+                    <Star />
+                    Setează implicită
+                  </Button>
+                )}
               {user.admin && tab === 1 && (
                 <Button
                   size="sm"
@@ -407,7 +418,7 @@ export default function Dashboard({
                 <Button
                   size="sm"
                   variant="secondary"
-                  onPress={() => send("primary")}
+                  onPress={() => send("defaultPrinter")}
                 >
                   <Star />
                   Setează implicită
@@ -425,6 +436,25 @@ export default function Dashboard({
                 Elimină
               </Button>
             </div>
+            {p.commands.length > 0 && (
+              <div className="actions">
+                <strong>Mentenanță</strong>
+                {p.commands.map((command) => (
+                  <Button
+                    key={command}
+                    size="sm"
+                    isDisabled={busy || p.blocked}
+                    variant="secondary"
+                    onPress={() => {
+                      if (confirm(commands[command] + " · " + p.name + "?"))
+                        void run("maintenance", { printer: p.name, command });
+                    }}
+                  >
+                    {commands[command]}
+                  </Button>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -445,21 +475,23 @@ export default function Dashboard({
     { label: "Trimise azi", count: today, Icon: CircleCheck },
   ];
   return (
-    <div className={dark ? "shell dark" : "shell"}>
+    <div className="shell">
       <aside>
         <Brand />
         <nav>
-          {tabs.map(({ path, text, Icon }, i) => (
-            <Link
-              key={i}
-              href={"/" + path}
-              aria-current={tab === i ? "page" : undefined}
-            >
-              <Icon />
-              <span>{text}</span>
-              {i === 2 && !!active.length && <b>{active.length}</b>}
-            </Link>
-          ))}
+          {tabs
+            .filter((t) => user.admin || t.path !== "utilizatori")
+            .map(({ path, text, Icon }, i) => (
+              <Link
+                key={i}
+                href={"/" + path}
+                aria-current={tab === i ? "page" : undefined}
+              >
+                <Icon />
+                <span>{text}</span>
+                {i === 2 && !!active.length && <b>{active.length}</b>}
+              </Link>
+            ))}
         </nav>
         <div className="account">
           <Link href="/cont" className="account-link">
@@ -513,12 +545,10 @@ export default function Dashboard({
                 variant="ghost"
                 isIconOnly
                 aria-label="Schimbă tema"
-                onPress={() => {
-                  localStorage.setItem("theme", dark ? "light" : "dark");
-                  setDark(!dark);
-                }}
+                onPress={() => setTheme(theme === "dark" ? "light" : "dark")}
               >
-                {dark ? <Sun /> : <Moon />}
+                <Sun className="sun" />
+                <Moon className="moon" />
               </Button>
               {user.admin &&
               (tab === 1 ||
@@ -532,7 +562,7 @@ export default function Dashboard({
                   Adaugă imprimantă
                 </Button>
               ) : (
-                tab !== 3 && (
+                tab < 3 && (
                   <Button
                     className="primary"
                     isDisabled={!data.printers.length}
@@ -563,10 +593,15 @@ export default function Dashboard({
             </div>
           ) : (
             <>
+              {tab === 4 && user.admin && (
+                <Users data={data} refresh={refresh} />
+              )}
               {tab === 3 && (
                 <Account
                   user={user}
                   signup={data.signup}
+                  snapshot={data}
+                  refresh={refresh}
                   toggle={() =>
                     void run("registration", { enabled: !data.signup })
                   }
@@ -595,15 +630,15 @@ export default function Dashboard({
               {tab <= 1 && (
                 <>
                   <div className="row">
-                    <h2>{tab ? "Dispozitive configurate" : "Imprimante"}</h2>
+                    <h2>Imprimanta implicită</h2>
                     {!tab && (
                       <Link className="link" href="/imprimante">
                         Vezi toate <ArrowRight />
                       </Link>
                     )}
                   </div>
-                  {data.printers.length ? (
-                    data.printers.map(device)
+                  {primary ? (
+                    device(primary)
                   ) : (
                     <section className="box empty">
                       <Printer />
@@ -611,6 +646,93 @@ export default function Dashboard({
                     </section>
                   )}
                 </>
+              )}
+              {tab === 1 && others.length > 0 && (
+                <section className="box jobs">
+                  <div className="row">
+                    <h2>Alte imprimante</h2>
+                  </div>
+                  <div className="scroll">
+                    <table className="directory">
+                      <thead>
+                        <tr>
+                          {[
+                            "Imprimantă",
+                            "Conexiune",
+                            "Model",
+                            "Stare",
+                            "Acțiuni",
+                          ].map((k) => (
+                            <th key={k}>{k}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {others.map((p) => (
+                          <tr key={p.name}>
+                            <td>
+                              <strong>{nameOf(p)}</strong>
+                            </td>
+                            <td>{p.connection}</td>
+                            <td className="allowed">{p.model}</td>
+                            <td>
+                              <Chip
+                                size="sm"
+                                variant="soft"
+                                color={
+                                  offline || p.blocked ? "warning" : "success"
+                                }
+                              >
+                                {offline ? "Necunoscută" : p.status}
+                              </Chip>
+                            </td>
+                            <td>
+                              <div className="job-buttons">
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onPress={() =>
+                                    void run("defaultPrinter", {
+                                      printer: p.name,
+                                    })
+                                  }
+                                  isDisabled={busy}
+                                >
+                                  <Star />
+                                  Setează implicită
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  aria-label={"Imprimă pe " + p.name}
+                                  isIconOnly
+                                  isDisabled={!p.accepting}
+                                  onPress={() => openPrint(p.name)}
+                                >
+                                  <Printer />
+                                </Button>
+                                {user.admin && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    aria-label={"Gestionează " + p.name}
+                                    isIconOnly
+                                    onPress={() => {
+                                      setChosen(p.name);
+                                      setModal("manage");
+                                    }}
+                                  >
+                                    <Settings2 />
+                                  </Button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
               )}
               {(tab === 2 || tab === 0) && (
                 <section className="box jobs">
@@ -628,6 +750,37 @@ export default function Dashboard({
                       </Link>
                     ) : (
                       <div className="actions">
+                        {user.admin && (
+                          <label className="author">
+                            Trimis de
+                            <select
+                              aria-label="Trimis de"
+                              value={selectedAuthor}
+                              onChange={(e) => {
+                                setAuthor(e.target.value);
+                                setPage(0);
+                              }}
+                            >
+                              <option value="">All</option>
+                              {data.members.map((u) => (
+                                <option key={u.id} value={u.id}>
+                                  {u.username}
+                                </option>
+                              ))}
+                              {[
+                                ...new Set(
+                                  data.jobs
+                                    .filter((j) => j.external)
+                                    .map((j) => j.author),
+                                ),
+                              ].map((a) => (
+                                <option key={a} value={"external:" + a}>
+                                  {a} · CUPS
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
                         <select
                           aria-label="Filtrează după stare"
                           value={status}
@@ -681,77 +834,108 @@ export default function Dashboard({
                           </tr>
                         </thead>
                         <tbody>
-                          {jobs.map((j) => (
-                            <tr key={j.id}>
-                              <td>
-                                <div className="doc">
-                                  <FileText />
-                                  <div>
-                                    <strong title={j.title}>
-                                      {j.title || "Document"}
-                                    </strong>
-                                    <small>
-                                      #{j.cups} · {time(j.created)}
-                                    </small>
+                          {jobs.map((j) => {
+                            const printer = data.printers.find(
+                              (p) => p.name === j.printer,
+                            );
+                            const blocked =
+                              inQueue(j) && (offline || printer?.blocked);
+                            return (
+                              <tr key={j.id}>
+                                <td>
+                                  <div className="doc">
+                                    <FileText />
+                                    <div>
+                                      <strong title={j.title}>
+                                        {j.title || "Document"}
+                                      </strong>
+                                      <small>
+                                        #{j.cups} · {time(j.created)}
+                                      </small>
+                                      <small>
+                                        {j.pages ?? "—"} pag. · {size(j.bytes)}
+                                      </small>
+                                      <small>
+                                        Cerneală · {j.ink || "Neraportat"}
+                                      </small>
+                                    </div>
                                   </div>
-                                </div>
-                              </td>
-                              <td>
-                                {j.author || "Necunoscut"}
-                                {j.external && <small>CUPS · extern</small>}
-                              </td>
-                              <td>{j.printer.replaceAll("_", " ")}</td>
-                              <td title={j.message}>
-                                <Chip
-                                  size="sm"
-                                  variant="soft"
-                                  color={
-                                    j.state === 9
-                                      ? "success"
-                                      : j.state === 5
-                                        ? "accent"
-                                        : j.state === 8
-                                          ? "danger"
-                                          : j.state === 7 || !j.state
-                                            ? "default"
-                                            : "warning"
-                                  }
-                                >
-                                  {states[j.state] || "Necunoscută"}
-                                </Chip>
-                              </td>
-                              <td>
-                                <div className="job-buttons">
+                                </td>
+                                <td>
+                                  {j.author || "Necunoscut"}
+                                  {j.external && <small>CUPS · extern</small>}
+                                </td>
+                                <td>
+                                  {j.printer.replaceAll("_", " ")}
                                   {inQueue(j) && (
-                                    <>
-                                      {j.state === 4
-                                        ? jobAction(j, "release", "Reia", Play)
-                                        : jobAction(
-                                            j,
-                                            "hold",
-                                            "Suspendă",
-                                            Pause,
-                                          )}
-                                      {jobAction(j, "cancel", "Anulează", X)}
-                                    </>
+                                    <small>
+                                      {offline
+                                        ? "Stare necunoscută"
+                                        : printer?.status}
+                                    </small>
                                   )}
-                                  {jobAction(
-                                    j,
-                                    "preview",
-                                    "Previzualizează",
-                                    Eye,
-                                  )}
-                                  {jobAction(
-                                    j,
-                                    "reprint",
-                                    "Reimprimă",
-                                    RotateCw,
-                                  )}
-                                  {jobAction(j, "delete", "Șterge", Trash2)}
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
+                                </td>
+                                <td title={j.message}>
+                                  <Chip
+                                    size="sm"
+                                    variant="soft"
+                                    color={
+                                      blocked
+                                        ? "warning"
+                                        : j.state === 9
+                                          ? "success"
+                                          : j.state === 5
+                                            ? "accent"
+                                            : j.state === 8
+                                              ? "danger"
+                                              : j.state === 7 || !j.state
+                                                ? "default"
+                                                : "warning"
+                                    }
+                                  >
+                                    {blocked && j.state === 5
+                                      ? "În așteptare"
+                                      : states[j.state] || "Necunoscută"}
+                                  </Chip>
+                                </td>
+                                <td>
+                                  <div className="job-buttons">
+                                    {inQueue(j) && (
+                                      <>
+                                        {j.state === 4
+                                          ? jobAction(
+                                              j,
+                                              "release",
+                                              "Reia",
+                                              Play,
+                                            )
+                                          : jobAction(
+                                              j,
+                                              "hold",
+                                              "Suspendă",
+                                              Pause,
+                                            )}
+                                        {jobAction(j, "cancel", "Anulează", X)}
+                                      </>
+                                    )}
+                                    {jobAction(
+                                      j,
+                                      "preview",
+                                      "Previzualizează",
+                                      Eye,
+                                    )}
+                                    {jobAction(
+                                      j,
+                                      "reprint",
+                                      "Reimprimă",
+                                      RotateCw,
+                                    )}
+                                    {jobAction(j, "delete", "Șterge", Trash2)}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -781,6 +965,12 @@ export default function Dashboard({
           )}
         </div>
       </main>
+      {manage && modal === "manage" && (
+        <Panel title="Gestionare imprimantă" wide close={close}>
+          {alert}
+          {device(manage)}
+        </Panel>
+      )}
       {selected && modal === "preview" && (
         <Panel
           title={selected.title || "Previzualizare PDF"}
@@ -855,90 +1045,14 @@ export default function Dashboard({
           <form className="fields" onSubmit={submit}>
             {alert}
             {modal === "print" && (
-              <>
-                <label
-                  className="upload"
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setFile(e.dataTransfer.files[0] || null);
-                  }}
-                >
-                  <UploadCloud />
-                  <b>
-                    {file?.name || "Trage aici un document sau alege un fișier"}
-                  </b>
-                  <small>PDF, JPEG sau PNG · maximum 20 MB</small>
-                  <input
-                    type="file"
-                    accept=".png,.pdf,.jpg,.jpeg"
-                    className="sr-only"
-                    onChange={(e) => setFile(e.target.files?.[0] || null)}
-                  />
-                </label>
-                {file &&
-                  url &&
-                  (file.type === "application/pdf" ? (
-                    <iframe title="Previzualizare PDF" src={url} />
-                  ) : ["image/png", "image/jpeg"].includes(file.type) ? (
-                    <img src={url} alt="Previzualizare" />
-                  ) : null)}
-                <label>
-                  Imprimantă
-                  <select name="printer" defaultValue={chosen}>
-                    {data.printers.map((p) => (
-                      <option key={p.name} value={p.name}>
-                        {nameOf(p)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div className="pair">
-                  <label>
-                    Copii
-                    <Input
-                      type="number"
-                      min={1}
-                      max={99}
-                      name="copies"
-                      defaultValue="1"
-                      required
-                    />
-                  </label>
-                  <label>
-                    Hârtie
-                    <select name="media">
-                      <option value="">Implicită</option>
-                      <option>A4</option>
-                      <option>A5</option>
-                      <option>Letter</option>
-                    </select>
-                  </label>
-                  <label>
-                    Culoare
-                    <select name="print-color-mode">
-                      <option value="">Implicită</option>
-                      <option value="color">Color</option>
-                      <option value="monochrome">Alb-negru</option>
-                    </select>
-                  </label>
-                  <label>
-                    Orientare
-                    <select name="orientation-requested">
-                      <option value="">Automată</option>
-                      <option value="3">Portret</option>
-                      <option value="4">Peisaj</option>
-                    </select>
-                  </label>
-                </div>
-                <small>
-                  PrintHub păstrează PDF-ul până la ștergerea lucrării.
-                  Administratorul îl poate consulta.
-                </small>
-                {file && file.size > 20971520 && (
-                  <p className="alert">Fișierul depășește 20 MB.</p>
-                )}
-              </>
+              <PrintFields
+                file={file}
+                choose={setFile}
+                url={url}
+                printers={data.printers}
+                chosen={chosen}
+                setInvalid={setInvalid}
+              />
             )}
             {modal === "add" && discovery && (
               <>
@@ -1033,7 +1147,8 @@ export default function Dashboard({
                 className="primary"
                 isDisabled={
                   busy ||
-                  (modal === "print" && (!file || file.size > 20971520)) ||
+                  (modal === "print" &&
+                    (!file || invalid || file.size > 20971520)) ||
                   (modal === "add" && !discovery?.devices.length) ||
                   (modal === "options" && !Object.keys(settings).length)
                 }

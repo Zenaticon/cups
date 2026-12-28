@@ -2,6 +2,9 @@ import "server-only";
 import { spawn } from "node:child_process";
 import type { DatabaseSync } from "node:sqlite";
 import { randomUUID, createHash } from "node:crypto";
+import { dimensions, pageIndices } from "./paper";
+import { preferences, primary, permits } from "./preferences";
+import { observe } from "./notifications";
 import { PDFDocument, PageSizes, StandardFonts } from "pdf-lib";
 import type { Viewer } from "./server";
 import type { Job, Printer } from "./model";
@@ -16,12 +19,18 @@ export class Problem extends Error {
 }
 
 const MB = 1024 * 1024;
-type CupsJob = Omit<Job, "external" | "id"> & { uuid: string };
+type CupsJob = Omit<Job, "external" | "id" | "owner"> & { uuid: string };
 type Live = { jobs: CupsJob[]; printers: Printer[]; primary: string | null };
 type Doc = Pick<
   Job,
   "id" | "title" | "cups" | "printer" | "state" | "author" | "created"
-> & { owner: string; options: string };
+> & {
+  owner: string;
+  options: string;
+  bytes: number;
+  ink: string | null;
+  pages: number | null;
+};
 type Form = Record<string, unknown>;
 let running = 0;
 export function bridge<T>(
@@ -79,7 +88,8 @@ const externalId = (j: CupsJob) =>
   createHash("sha256")
     .update(JSON.stringify([j.cups, j.uuid, j.title, j.created]))
     .digest("hex");
-const columns = "id,owner,author,title,printer,created,cups,state,options";
+const columns =
+  "id,owner,author,title,printer,created,cups,state,options,length(pdf) as bytes,pages,ink";
 function owned(db: DatabaseSync, user: Viewer, id?: string) {
   let query = "SELECT " + columns + " FROM documents WHERE cups IS NOT NULL";
   const values: string[] = [];
@@ -95,14 +105,117 @@ function owned(db: DatabaseSync, user: Viewer, id?: string) {
 }
 const matches = (doc: Doc, j: CupsJob) =>
   doc.cups === j.cups && j.title === tag(doc.id);
+// Only load one archived PDF at a time on the Pi. A zero marks an unreadable document.
+export async function backfillPages(db: DatabaseSync) {
+  const next = db.prepare(
+    "SELECT id,pdf FROM documents WHERE pages IS NULL ORDER BY created DESC LIMIT 1",
+  );
+  const save = db.prepare(
+    "UPDATE documents SET pages=? WHERE id=? AND pages IS NULL",
+  );
+  for (let i = 0; i < 5; i++) {
+    const row = next.get();
+    if (!row) return;
+    let count = 0;
+    try {
+      count = (
+        await PDFDocument.load(row.pdf as Uint8Array, { updateMetadata: false })
+      ).getPageCount();
+    } catch {
+      /* Keep the original file available for download. */
+    }
+    save.run(count, row.id);
+  }
+}
+let ongoing: Promise<Live> | null = null;
+export async function getLive(db: DatabaseSync) {
+  if (!ongoing) {
+    ongoing = bridge<Live>("snapshot")
+      .then((live) => {
+        // Keep native events and the document archive in sync even when no browser is open.
+        const update = db.prepare(
+          "UPDATE documents SET state=?,ink=COALESCE(?,ink) WHERE cups=? AND id=? AND (state<>? OR (? IS NOT NULL AND ink IS NOT ?))",
+        );
+        for (const j of live.jobs)
+          if (j.title?.startsWith("PrintHub-"))
+            update.run(
+              j.state,
+              j.ink,
+              j.cups,
+              j.title.slice(9),
+              j.state,
+              j.ink,
+              j.ink,
+            );
+        void observe(db, live.printers, live.primary).catch(() =>
+          console.error("Eroare monitor notificări"),
+        );
+        return live;
+      })
+      .finally(() => {
+        ongoing = null;
+      });
+  }
+  return ongoing;
+}
+
+export async function purgeDocuments(db: DatabaseSync, id: string) {
+  if (
+    deleting.has(id) ||
+    db.prepare("SELECT 1 FROM documents WHERE owner=? AND cups IS NULL").get(id)
+  )
+    throw new Problem("Așteaptă terminarea operației curente.", 409);
+  deleting.add(id);
+  try {
+    const docs = db
+      .prepare("SELECT id,cups FROM documents WHERE owner=?")
+      .all(id);
+    if (docs.length) {
+      const live = await bridge<Live>("snapshot");
+      for (const doc of docs) {
+        const job = live.jobs.find(
+          (j) => j.cups === doc.cups && j.title === tag(String(doc.id)),
+        );
+        if (job) await bridge("delete", job);
+      }
+      const checked = await bridge<Live>("snapshot");
+      if (
+        docs.some((d) =>
+          checked.jobs.some(
+            (j) => j.cups === d.cups && j.title === tag(String(d.id)),
+          ),
+        )
+      )
+        throw new Problem(
+          "Nu am putut șterge toate lucrările din CUPS. Reîncearcă.",
+          502,
+        );
+    }
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.prepare("DELETE FROM documents WHERE owner=?").run(id);
+      for (const table of ["session", "account", "twoFactor", "passkey"])
+        db.prepare("DELETE FROM " + table + " WHERE userId=?").run(id);
+      db.prepare("DELETE FROM user WHERE id=?").run(id);
+      db.exec("COMMIT");
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+  } finally {
+    deleting.delete(id);
+  }
+}
+const deleting = new Set<string>();
 export async function snapshot(db: DatabaseSync, user: Viewer) {
   let live: Live = { printers: [], jobs: [], primary: null },
     offline = false;
   try {
-    live = await bridge<Live>("snapshot");
+    live = await getLive(db);
   } catch {
     offline = true;
   }
+  const prefs = preferences(db, user.id);
   const docs = owned(db, user);
   const byId = new Map(live.jobs.map((j) => [j.cups, j]));
   const jobs: Job[] = docs.map((d) => {
@@ -117,6 +230,10 @@ export async function snapshot(db: DatabaseSync, user: Viewer) {
         db.prepare("UPDATE documents SET state=? WHERE id=?").run(state, d.id);
     } else if (!offline && state < 7) state = 0;
     return {
+      owner: d.owner,
+      pages: d.pages || (j && matches(d, j) ? j.pages : null),
+      bytes: d.bytes,
+      ink: d.ink,
       id: d.id,
       cups: d.cups,
       author: d.author,
@@ -130,24 +247,37 @@ export async function snapshot(db: DatabaseSync, user: Viewer) {
   });
   if (user.admin)
     for (const j of byId.values())
-      jobs.push({ ...j, id: externalId(j), external: true });
+      jobs.push({ ...j, owner: null, id: externalId(j), external: true });
   return {
     ...live,
+    primary: primary(prefs, live.printers, live.primary),
     printers: user.admin
       ? live.printers
-      : live.printers.map((printer) => ({ ...printer, message: "" })),
+      : live.printers
+          .filter((p) => permits(prefs, p.name))
+          .map((p) => ({ ...p, commands: [], message: "" })),
     offline,
     jobs: jobs.sort((a, b) => b.created - a.created || b.cups - a.cups),
   };
 }
 
-export async function normalize(input: Uint8Array) {
+export async function normalize(input: Uint8Array, params: Form = {}) {
   try {
     const buf = Buffer.from(input);
     if (buf.subarray(0, 5).toString() === "%PDF-") {
       const file = await PDFDocument.load(buf, { updateMetadata: false });
       if (!file.getPageCount()) throw new Error();
-      return buf;
+      const range = pageIndices(
+        String(params.range || ""),
+        file.getPageCount(),
+      );
+      if (!range) return buf;
+      const selection = await PDFDocument.create();
+      for (const page of await selection.copyPages(file, range))
+        selection.addPage(page);
+      const subset = await selection.save();
+      if (subset.length > 20 * MB) throw new Error();
+      return subset;
     }
     const doc = await PDFDocument.create();
     const png = buf
@@ -157,7 +287,12 @@ export async function normalize(input: Uint8Array) {
       throw new Error();
     if (!png && buf.readUInt16BE(0) !== 0xffd8) throw new Error();
     const image = png ? await doc.embedPng(buf) : await doc.embedJpg(buf);
-    const page = doc.addPage(PageSizes.A4);
+    const page = doc.addPage(
+      dimensions(String(params.media), params.landscape === true) as [
+        number,
+        number,
+      ],
+    );
     const { width, height } = image.scaleToFit(
       page.getWidth() - 48,
       page.getHeight() - 48,
@@ -171,7 +306,9 @@ export async function normalize(input: Uint8Array) {
     const result = await doc.save();
     if (result.length > 20 * MB) throw new Error();
     return result;
-  } catch {
+  } catch (e) {
+    if (e instanceof Error && e.message.startsWith("Interval invalid"))
+      throw new Problem(e.message);
     throw new Problem(
       "Document indisponibil sau format neacceptat. Folosește un PDF neprotejat, JPEG sau PNG de maximum 20 MB.",
       422,
@@ -188,7 +325,6 @@ export function printOptions(data: Form) {
   for (const [key, allowed] of Object.entries({
     media: ["A4", "A5", "Letter"],
     "print-color-mode": ["color", "monochrome"],
-    "orientation-requested": ["3", "4"],
   })) {
     const v = data[key];
     if (!v) continue;
@@ -218,11 +354,21 @@ export async function submit(
 ) {
   if (!printer || printer.length > 127)
     throw new Problem("Alege o imprimantă.");
+  const pages = (
+    await PDFDocument.load(pdf, { updateMetadata: false })
+  ).getPageCount();
+  if (
+    deleting.has(user.id) ||
+    !db.prepare("SELECT id FROM user WHERE id=?").get(user.id)
+  )
+    throw new Problem("Cont indisponibil.", 403);
+  if (!user.admin && !permits(preferences(db, user.id), printer))
+    throw new Problem("Nu ai acces la această imprimantă.", 403);
   const id = randomUUID();
   const created = Math.floor(Date.now() / 1000);
   // Reserve the owner's record before sending a PDF. Never expose the user's filename over IPP.
   db.prepare(
-    "INSERT INTO documents(id,owner,author,title,printer,created,options,pdf) VALUES(?,?,?,?,?,?,?,?)",
+    "INSERT INTO documents(id,owner,author,title,printer,created,options,pdf,pages) VALUES(?,?,?,?,?,?,?,?,?)",
   ).run(
     id,
     user.id,
@@ -232,6 +378,7 @@ export async function submit(
     created,
     JSON.stringify(options),
     pdf,
+    pages,
   );
   try {
     const result = await bridge<{ id: number }>(
@@ -260,6 +407,13 @@ export async function jobAction(
   const doc = owned(db, user, id)[0];
   // Only administrator accounts can resolve a native IPP job. An IPP username is not an account ID.
   if (!doc && (!user.admin || !id.startsWith("cups-"))) notFound();
+  if (
+    doc &&
+    !user.admin &&
+    ["reprint", "release"].includes(action) &&
+    !permits(preferences(db, user.id), doc.printer)
+  )
+    throw new Problem("Nu ai acces la această imprimantă.", 403);
   if (doc && (action === "preview" || action === "reprint")) {
     const record = db
       .prepare("SELECT pdf FROM documents WHERE id=? AND owner=?")

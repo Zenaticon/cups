@@ -1,4 +1,6 @@
 // Run only on a fresh, isolated instance with a paused PrintHub_Test queue.
+import { execFileSync } from "node:child_process";
+import { PDFDocument } from "pdf-lib";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -40,6 +42,35 @@ const account = (username) => ({
   password,
 });
 
+function mailbox() {
+  const raw = execFileSync(
+    "docker",
+    [
+      "exec",
+      process.env.PRINTHUB_TEST_CONTAINER || "ph-v3",
+      "cat",
+      "/tmp/mail.jsonl",
+    ],
+    { encoding: "utf8" },
+  );
+  return raw
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+}
+function link(name) {
+  const body = mailbox().findLast(
+    ([email, body]) => email === name + "@example.com" && body.includes(origin),
+  )?.[1];
+  const url = new URL(body.match(/http:\S+/)[0]);
+  assert.equal(url.origin, origin);
+  return url;
+}
+async function verify(c, name) {
+  const res = await fetch(link(name), { redirect: "manual" });
+  assert.ok([200, 302, 307].includes(res.status));
+  await c("/api/auth/sign-in/username", { username: name, password });
+}
 test("First session, registration gate, ownership and PDF lifecycle", async () => {
   assert.ok(
     code,
@@ -48,7 +79,14 @@ test("First session, registration gate, ownership and PDF lifecycle", async () =
   const admin = client(),
     alice = client(),
     bob = client();
-  for (const path of ["/", "/cont", "/imprimante", "/lucrari", "/other"]) {
+  for (const path of [
+    "/",
+    "/cont",
+    "/imprimante",
+    "/lucrari",
+    "/utilizatori",
+    "/other",
+  ]) {
     const res = await fetch(origin + path, { redirect: "manual" });
     assert.equal(res.status, 307);
     assert.equal(res.headers.get("location"), "/login");
@@ -56,6 +94,12 @@ test("First session, registration gate, ownership and PDF lifecycle", async () =
   await alice(panel("snapshot"), {}, 401);
   await admin(signup, account("owner"), 403);
   await admin(signup, account("owner"), 200, { "x-setup-code": code });
+  await admin(
+    "/api/auth/sign-in/username",
+    { username: "owner", password },
+    403,
+  );
+  await verify(admin, "owner");
   const initial = await admin(panel("snapshot"));
   assert.equal(initial.signup, false);
   assert.ok(
@@ -66,6 +110,8 @@ test("First session, registration gate, ownership and PDF lifecycle", async () =
   await admin(panel("registration"), { enabled: true });
   await alice(signup, account("alice"));
   await bob(signup, account("bob"));
+  await verify(alice, "alice");
+  await verify(bob, "bob");
   await admin(panel("registration"), { enabled: false });
   await client()(signup, account("closed"), 403);
   await client()("/api/auth/sign-in/email", {
@@ -81,6 +127,9 @@ test("First session, registration gate, ownership and PDF lifecycle", async () =
     "remove",
     "options",
     "discover",
+    "maintenance",
+    "adminEdit",
+    "invite",
     "defaults",
     "add",
   ]) {
@@ -89,6 +138,72 @@ test("First session, registration gate, ownership and PDF lifecycle", async () =
   await admin(panel("registration"), { enabled: true }, 403, {
     origin: "https://other.invalid",
   });
+  const owner = initial.members[0];
+  assert.equal(owner.admin, true);
+  await admin(panel("deleteAccount"), { id: owner.id, password }, 403);
+  await admin(panel("defaultPrinter"), { printer });
+  assert.equal((await admin(panel("snapshot"))).primary, printer);
+  await admin(panel("invite"), {
+    username: "carmen",
+    email: "carmen@example.com",
+    allowed: [printer],
+  });
+  const carmen = client();
+  const token = link("carmen").searchParams.get("confirm");
+  await carmen("/api/confirm", { token, password });
+  await carmen("/api/confirm", { token, password }, 400);
+  await carmen("/api/auth/sign-in/username", { username: "carmen", password });
+  const limited = await carmen(panel("snapshot"));
+  assert.deepEqual(
+    limited.printers.map((p) => p.name),
+    [printer],
+  );
+  assert.equal(limited.members.length, 0);
+  await carmen(panel("defaultPrinter"), { printer: "Canon_G2010_series" }, 403);
+  await carmen(panel("preferences"), { channel: "email", enabled: true });
+  // With the UI closed, the monitor must still deliver a single notification per change.
+  const deliveries = () =>
+    mailbox().filter(
+      ([recipient, body]) =>
+        recipient === "carmen@example.com" && body.includes(printer + " · "),
+    ).length;
+  const before = deliveries();
+  try {
+    await admin(panel("reject"), { printer });
+    for (let i = 0; i < 24 && deliveries() === before; i++)
+      await new Promise((r) => setTimeout(r, 1000));
+    assert.equal(deliveries(), before + 1);
+    await admin(panel("snapshot"));
+    assert.equal(deliveries(), before + 1);
+  } finally {
+    await admin(panel("accept"), { printer });
+  }
+  await carmen(
+    panel("preferences"),
+    {
+      channel: "browser",
+      enabled: true,
+      subscription: {
+        endpoint: "http://localhost",
+        keys: { auth: "", p256dh: "" },
+      },
+    },
+    400,
+  );
+  await carmen(panel("profile"), {
+    username: "carm",
+    email: "new@example.com",
+    password,
+  });
+  await carmen("/api/confirm", {
+    token: link("new").searchParams.get("confirm"),
+  });
+  const changed = (await admin(panel("snapshot"))).members.find(
+    (u) => u.username === "carm",
+  );
+  assert.equal(changed.email, "new@example.com");
+  assert.equal(changed.emailVerified, true);
+  await admin(panel("maintenance"), { printer, command: "unsupported" }, 422);
   const sample = await admin(panel("test"), { printer });
   const pdf = await admin(panel("preview"), sample);
   assert.equal(pdf.toString("ascii", 0, 5), "%PDF-");
@@ -125,11 +240,56 @@ test("First session, registration gate, ownership and PDF lifecycle", async () =
   await alice(panel("release"), job);
   const copy = await alice(panel("reprint"), job);
   assert.notEqual(job.cups, copy.cups);
+  await alice(panel("cancel"), copy);
+  const canceled = (await alice(panel("snapshot"))).jobs.find(
+    (j) => j.id === copy.id,
+  );
+  assert.equal(canceled.state, 7);
   await alice(panel("delete"), copy);
   await admin(panel("preview"), copy, 404);
   await admin(panel("delete"), job);
   await alice(panel("preview"), job, 404);
   await admin(panel("delete"), sample);
+  const multi = await PDFDocument.create();
+  for (const w of [100, 120, 180]) multi.addPage([w, 220]);
+  const body = Buffer.from(await multi.save());
+  const print = (range, status = 200) =>
+    carmen(panel("print"), body, status, {
+      "x-document": encodeURIComponent(JSON.stringify({ printer, range })),
+    });
+  await print("4", 400);
+  const saved = await print("1,3");
+  const [printJob] = (await carmen(panel("snapshot"))).jobs;
+  assert.equal(printJob.pages, 2);
+  assert.ok(printJob.bytes > 0);
+  const preview = await PDFDocument.load(await carmen(panel("preview"), saved));
+  assert.deepEqual(
+    preview.getPages().map((p) => p.getWidth()),
+    [100, 180],
+  );
+  await admin(panel("adminEdit"), {
+    id: changed.id,
+    email: changed.email,
+    username: changed.username,
+    allowed: [],
+  });
+  assert.deepEqual((await carmen(panel("snapshot"))).printers, []);
+  await print("1", 403);
+  await carmen(panel("reprint"), saved, 403);
+  await bob(panel("deleteAccount"), { id: changed.id, password }, 403);
+  await carmen(
+    panel("deleteAccount"),
+    { id: changed.id, password: "bad" },
+    403,
+  );
+  await carmen(panel("deleteAccount"), { id: changed.id, password });
+  await carmen(panel("snapshot"), {}, 401);
+  const after = await admin(panel("snapshot"));
+  assert.ok(!after.members.some((u) => u.id === changed.id));
+  assert.ok(!after.jobs.some((j) => j.cups === saved.cups));
+  const bobID = after.members.find((u) => u.username === "bob").id;
+  await admin(panel("deleteAccount"), { id: bobID, password });
+  await bob(panel("snapshot"), {}, 401);
   const remaining = (await admin(panel("snapshot"))).jobs;
   assert.ok(
     remaining.every(
