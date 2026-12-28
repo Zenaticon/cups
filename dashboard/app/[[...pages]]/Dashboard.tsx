@@ -311,7 +311,13 @@ export default function Dashboard({
     const send = (a: string) => void run(a, { printer: p.name });
     return (
       <section className="box device" key={p.name}>
-        <div className="feature">
+        <div
+          className={
+            tab === 1 && p.name === data.primary
+              ? "feature default-printer"
+              : "feature"
+          }
+        >
           <div className="details">
             <div className="actions">
               <Chip

@@ -502,6 +502,9 @@ dialog {
   border-radius: 18px;
   overflow: hidden;
 }
+.feature.default-printer {
+  border-bottom-right-radius: 0;
+}
 .details {
   padding: 10px 0;
   overflow-wrap: anywhere;
