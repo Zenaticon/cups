@@ -181,7 +181,9 @@ else:sys.exit(2)
   const secondPc = client();
   const companion = await pair(secondPc, admin);
   const token = a.accessToken;
-  assert.equal((await pc("me", token)).owner, "owner");
+  const profile = await pc("me", token);
+  assert.equal(profile.owner, "owner");
+  assert.equal(profile.email, "owner@example.org");
   await other("me", token, undefined, {}, 401);
   await user("revokeDevice", { id: a.deviceId }, 404);
   db.exec("INSERT INTO preferences(uid,allowed) VALUES('second','[]')");
@@ -259,6 +261,9 @@ else:sys.exit(2)
     await wait(1000);
   }
   assert.equal(job.status, "PROCESSING");
+  assert.equal(job.title, meta.title);
+  assert.equal(job.pages, 1);
+  assert.equal(job.bytes, pdf.length);
   assert.equal(JSON.parse(readFileSync(join(dir, "record.json"))).length, 1);
   await admin("delete", { id: first.jobId }, 409);
   await pc("jobs/" + first.jobId + "/cancel", access, {}, {}, 202);

@@ -66,6 +66,8 @@ async function handle(
       return send({
         ...d,
         admin: undefined,
+        email: db.prepare("SELECT email FROM user WHERE id=?").get(d.owner)
+          ?.email,
         apiVersion: 1,
         maxMB: policy.maxMB,
         pdf: policy.formats.includes("pdf"),

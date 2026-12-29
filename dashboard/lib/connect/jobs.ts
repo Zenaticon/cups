@@ -189,11 +189,14 @@ type Row = {
   uuid: string | null;
   printer: string;
   state: number;
+  title: string | null;
+  pages: number | null;
+  bytes: number | null;
   cups: number | null;
   owner: string;
   options: string;
 };
-const select = `SELECT r.*,d.printer,d.state,d.cups,d.owner,d.options FROM connect_requests r LEFT JOIN documents d ON r.id=d.id`;
+const select = `SELECT r.*,d.printer,d.state,d.cups,d.owner,d.options,d.title,d.pages,length(d.pdf) AS bytes FROM connect_requests r LEFT JOIN documents d ON r.id=d.id`;
 export function pending(
   db: DatabaseSync,
   user: { id: string; admin: boolean },
@@ -419,6 +422,9 @@ export async function report(
       status,
       printer: row.printer,
       created: row.created,
+      title: row.title,
+      pages: row.pages,
+      bytes: row.bytes,
       printerStatus:
         live?.printers.find((p) => p.name === row.printer)?.status ?? null,
     };
