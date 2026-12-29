@@ -15,6 +15,7 @@ import QRCode from "qrcode";
 import { auth } from "@/lib/client";
 import type { Viewer } from "@/lib/server";
 import { call } from "@/lib/panel-client";
+import Devices from "./Devices";
 import DocumentCleanup from "./DocumentCleanup";
 import UploadSettings from "./UploadSettings";
 import { printingNow } from "@/lib/job-state";
@@ -198,6 +199,7 @@ export default function Account({
           </div>
         ))}
       </section>
+      <Devices admin={user.admin} data={snapshot} refresh={refresh} />
       <DocumentCleanup
         userId={user.id}
         jobs={snapshot.jobs}

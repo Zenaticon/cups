@@ -11,11 +11,13 @@ export default function Login({
   signup,
   mail,
   expired,
+  connect,
 }: {
   setup: boolean;
   signup: boolean;
   mail: boolean;
   expired: boolean;
+  connect: boolean;
 }) {
   const [mode, setMode] = useState<"register" | "login" | "totp" | "recovery">(
     setup ? "register" : "login",
@@ -88,7 +90,7 @@ export default function Login({
         res.data.twoFactorRedirect
       )
         change("totp");
-      else window.location.replace("/");
+      else window.location.replace(connect ? "/connect" : "/");
     } catch {
       setError("Conectarea nu a reușit. Reîncearcă.");
     } finally {

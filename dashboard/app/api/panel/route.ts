@@ -1,3 +1,5 @@
+import { preferencesForConnect, panelConnect } from "@/lib/connect/devices";
+import { pending, stopWaiting, dismissUnknown } from "@/lib/connect/jobs";
 import { server, settings } from "@/lib/server";
 import {
   Problem,
@@ -63,6 +65,8 @@ export async function POST(req: Request) {
       return send({
         ...(await snapshot(db, user)),
         ...extra(db, user),
+        ...preferencesForConnect(db, user),
+        pendingConnect: pending(db, user),
         uploads: uploads(db),
         signup: user.admin && settings(db).signup,
       });
@@ -126,6 +130,29 @@ export async function POST(req: Request) {
           },
         });
       return send(result);
+    }
+    if (
+      [
+        "connectSetting",
+        "revokeDevice",
+        "reviewDevice",
+        "approveDevice",
+      ].includes(action)
+    )
+      return send(panelConnect(db, user, action, data));
+    if (
+      action === "dismissUnknown" &&
+      data.confirm === true &&
+      typeof data.id === "string"
+    ) {
+      await dismissUnknown(db, user, data.id);
+      return send({});
+    }
+    if (action === "cancelWaiting") {
+      const row = pending(db, user).find((r) => r.id === data.id);
+      if (!row) throw new Problem("Lucrare inexistentă.", 404);
+      stopWaiting(db, String(row.id), "CANCELED");
+      return send({});
     }
     if (userActions.includes(action))
       return send(await account(req, user, action, data));

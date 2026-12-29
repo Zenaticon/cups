@@ -223,6 +223,7 @@ export async function purgeDocuments(
   }
 }
 const deleting = new Set<string>();
+export const accountBusy = (id: string) => deleting.has(id);
 export async function snapshot(db: DatabaseSync, user: Viewer) {
   let live: Live = { printers: [], jobs: [], primary: null },
     offline = false;

@@ -90,6 +90,9 @@ const labels: Record<string, string> = {
 };
 const inQueue = (j: Job) => j.state >= 3 && j.state < 7;
 const empty: Snapshot = {
+  connectEnabled: false,
+  devices: [],
+  pendingConnect: [],
   printers: [],
   uploads: defaultUploads,
   jobs: [],
@@ -802,6 +805,60 @@ export default function Dashboard({
                 </section>
               )}
               {tab === 2 && <JobStats data={data} admin={user.admin} />}
+              {tab === 2 &&
+                data.pendingConnect.map((j) => (
+                  <div
+                    key={j.id}
+                    className={
+                      ui.box +
+                      " mt-3 flex flex-wrap items-center justify-between gap-3 p-4"
+                    }
+                  >
+                    <div className="wrap-anywhere">
+                      <strong>
+                        {j.title} · {j.printer} · {j.author}
+                      </strong>
+                      <p>
+                        {j.phase === "QUEUED"
+                          ? "În așteptare pe server"
+                          : j.phase === "SUBMITTING"
+                            ? "Se transmite la CUPS"
+                            : "Rezultat incert. Verifică imprimanta înainte de a reimprima."}
+                      </p>
+                    </div>
+                    {j.phase === "UNKNOWN" &&
+                      user.admin &&
+                      j.started &&
+                      Date.now() / 1000 - j.started > 300 && (
+                        <Button
+                          variant="danger-soft"
+                          isDisabled={busy}
+                          onPress={() => {
+                            if (
+                              confirm(
+                                "Ai verificat imprimanta? Elimini copia din PrintHub fără a retrimite documentul. Operația este definitivă.",
+                              )
+                            )
+                              void run("dismissUnknown", {
+                                id: j.id,
+                                confirm: true,
+                              });
+                          }}
+                        >
+                          Elimină după verificare
+                        </Button>
+                      )}
+                    {j.phase === "QUEUED" && (
+                      <Button
+                        variant="secondary"
+                        isDisabled={busy}
+                        onPress={() => run("cancelWaiting", { id: j.id })}
+                      >
+                        Anulează
+                      </Button>
+                    )}
+                  </div>
+                ))}
               {(tab === 2 || tab === 0) && (
                 <section className={ui.jobs}>
                   <div className={ui.row}>

@@ -1,6 +1,7 @@
 import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { canMail, mail, findLink, type LinkData } from "./mail";
+import { connectSchema } from "./connect/devices";
 import { schema } from "./preferences";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -195,6 +196,7 @@ async function init() {
   const { runMigrations } = await getMigrations(auth.options);
   await runMigrations();
   schema(db);
+  connectSchema(db);
   db.function("invited", () => (invite.getStore() ? 1 : 0));
   // SQLite serializes the first successful session inserts. Roles never come from the client.
   db.exec(`CREATE TRIGGER IF NOT EXISTS assign_first_admin AFTER INSERT ON session

@@ -119,3 +119,41 @@ Verifică regulile de încărcare și selecția alertelor cu Node 24. Într-o in
 node --test tests/policies.test.mjs
 docker exec -i NUME_CONTAINER_CONVERTER python3 - < tests/converter.py
 ```
+
+## PrintHub Connect pentru Windows (pilot)
+
+Integrarea este dezactivată inițial. Serviciul web, conturile existente, CUPS și convertorul rămân în aceleași containere. Nu sunt necesare alte variabile de mediu, porturi sau volume. Pentru pilot folosește un mediu izolat, cu propria copie de test a datelor și o coadă de test. Verifică restaurarea unei copii consistente SQLite înainte de actualizare.
+
+1. Administratorul activează **Setări → PrintHub Connect**. PDF trebuie permis în politica de încărcare. Windows trimite rezultatul randat și nu mai există o modalitate sigură de a determina extensia documentului sursă.
+2. În client introdu originea HTTPS identică cu BETTER_AUTH_URL. În browser autentifică-te, introdu codul afișat pe propriul PC și aprobă numele dispozitivului. Nu trimite codurile altor persoane.
+3. Alege și salvează explicit imprimanta în client. La schimbarea identității cozii, trebuie aleasă din nou. Starea „Finalizată” este cea raportată de CUPS.
+4. Revocarea unui PC este disponibilă în cont. Dezactivarea integrării de către administrator revocă toate dispozitivele. Lucrările deja predate la CUPS se anulează separat. Verifică în Cloudflare că API-ul primește cererile autorizate, inclusiv antetele DPoP, fără redirecționări HTML. Păstrează politicile de acces și limitele de transfer.
+
+### API v1
+
+Rutele de mai jos sunt relative la `/api/connect/v1`. Asocierea folosește un protocol dedicat cu aprobare în sesiunea Better Auth. Tokenurile opace, separate de cookie-urile web, sunt stocate pe server prin amprente. Cererile clientului includ dovada DPoP ES256 conform RFC 9449 pentru metoda și URL-ul extern fără query. Accesul durează 10 minute, cu rotația credențialului de reînnoire până la 30 de zile de la asociere.
+
+| Rută | Rol |
+|---|---|
+| POST /pair | Primește name și version. Codul este valabil 5 minute. |
+| POST /token | Primește deviceCode sau refreshToken și verifică cheia. Interogare la 5 secunde, cu respectarea Retry-After. |
+| GET /me, GET /printers | Identitate și politică PDF, respectiv destinațiile permise și opțiunile detectate prin IPP. |
+| POST /jobs | Corp application/pdf, Idempotency-Key UUID și X-Document cu JSON UTF-8 în base64url. Metadatele sunt clientJobId, printerId, title și options cu copies, media, colorMode, sides. |
+| GET /jobs, GET /jobs/{id} | Lista dispozitivului, câte 50 de cereri cu offset sau filtrare după clientJobId, respectiv starea cererii. |
+| POST /jobs/{id}/cancel, POST /logout | Anulare verificată sau revocarea asocierii active. |
+
+Pentru resurse clientul transmite `Authorization: DPoP <token>` și o dovadă nouă cu ath. Dispozitivul unui administrator are acces doar la lucrările propriei asocieri. Interfața web păstrează regulile existente de administrare.
+
+La răspunsul 202, documentul este în SQLite. Monitorul preia lucrarea și revalidează accesul înainte de apelul CUPS. O încercare ambiguă este reconciliată după eticheta internă, coadă, autor și intervalul de timp. O lucrare UNKNOWN nu se retrimite automat. Dacă nu există corespondent, administratorul poate elimina manual înregistrarea după cel puțin cinci minute și verificarea fizică. Această operație șterge copia și nu anulează pagini deja ieșite. După ștergere, o referință de deduplicare este păstrată șapte zile, fără document sau titlu. La revenirea la versiunea precedentă, rezolvă toate cererile nepredate înainte de schimbarea imaginii.
+
+### Verificare locală
+
+Cu Node.js 24 și dependențele instalate, din dashboard rulează următoarele comenzi.
+
+```sh
+npm run build
+node --test tests/policies.test.mjs tests/connect.mjs
+python3 -B -m unittest discover -s tests
+```
+
+Testul Connect folosește o copie temporară a serverului standalone, autentificare Better Auth reală și un simulator Python care înregistrează predarea și întrerupe răspunsul. Nu conectează imprimanta fizică. Pentru validarea completă sunt necesare și o imprimare Windows și o probă separată cu driverul real.
