@@ -81,7 +81,7 @@ export default function Devices({
           <Monitor />
           <div>
             <strong>
-              {d.name} · Windows {d.version}
+              {d.name} · Connect {d.version} pentru Windows
             </strong>
             <p className="text-dim">
               Asociat {time(d.created)} · Ultima activitate {time(d.seen)}

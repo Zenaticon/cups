@@ -56,8 +56,8 @@ export default function Approval({
         ) : device ? (
           <>
             <p>
-              Permiți calculatorului <strong>{device.name}</strong> (Windows ·{" "}
-              {device.version}) să imprime prin contul{" "}
+              Permiți calculatorului <strong>{device.name}</strong> (Connect{" "}
+              {device.version} pentru Windows) să imprime prin contul{" "}
               <strong>{username}</strong>?
             </p>
             <p className="text-dim">
