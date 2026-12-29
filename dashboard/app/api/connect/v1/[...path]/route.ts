@@ -12,6 +12,7 @@ import {
 } from "@/lib/connect/devices";
 import { accept, printers, report, cancel } from "@/lib/connect/jobs";
 import { z } from "zod";
+import { connectUpdate } from "@/lib/connect/updates";
 
 export const runtime = "nodejs";
 const send = (data: unknown, status = 200) =>
@@ -61,6 +62,14 @@ async function handle(
       );
     }
     const d = await authenticate(db, req, origin);
+    if (!post && path[0] === "updates" && path.length <= 2) {
+      limit("updates:" + d.id, 6);
+      const result = await connectUpdate(path[1]);
+      if (result instanceof Response) return result;
+      if (path.length === 2)
+        return send({ error: "Versiune indisponibilă." }, 404);
+      return send(result ?? { version: null });
+    }
     if (!post && route === "me") {
       const policy = uploads(db);
       return send({

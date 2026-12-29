@@ -181,6 +181,10 @@ else:sys.exit(2)
   const secondPc = client();
   const companion = await pair(secondPc, admin);
   const token = a.accessToken;
+  await pc("updates", null, undefined, {}, 401);
+  await other("updates/1.0.0", token, undefined, {}, 401);
+  assert.deepEqual(await pc("updates", token), { version: null });
+  await pc("updates/1.0.0", token, undefined, {}, 404);
   const profile = await pc("me", token);
   assert.equal(profile.owner, "owner");
   assert.equal(profile.email, "owner@example.org");

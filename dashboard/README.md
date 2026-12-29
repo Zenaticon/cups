@@ -122,12 +122,20 @@ docker exec -i NUME_CONTAINER_CONVERTER python3 - < tests/converter.py
 
 ## PrintHub Connect pentru Windows (pilot)
 
-Integrarea este dezactivată inițial. Serviciul web, conturile existente, CUPS și convertorul rămân în aceleași containere. Nu sunt necesare alte variabile de mediu, porturi sau volume. Pentru pilot folosește un mediu izolat, cu propria copie de test a datelor și o coadă de test. Verifică restaurarea unei copii consistente SQLite înainte de actualizare.
+Integrarea este dezactivată inițial. Serviciul web, conturile existente, CUPS și convertorul rămân în aceleași containere. Tipărirea funcționează cu configurația existentă. Actualizările Windows necesită un token GitHub separat. Pentru pilot folosește un mediu izolat, cu propria copie de test a datelor și o coadă de test. Verifică restaurarea unei copii consistente SQLite înainte de actualizare.
 
 1. Administratorul activează **Setări → PrintHub Connect**. PDF trebuie permis în politica de încărcare. Windows trimite rezultatul randat și nu mai există o modalitate sigură de a determina extensia documentului sursă.
 2. În client introdu originea HTTPS identică cu BETTER_AUTH_URL. În browser autentifică-te, introdu codul afișat pe propriul PC și aprobă numele dispozitivului. Nu trimite codurile altor persoane.
 3. Alege și salvează explicit imprimanta în client. La schimbarea identității cozii, trebuie aleasă din nou. Starea „Finalizată” este cea raportată de CUPS.
 4. Revocarea unui PC este disponibilă în cont. Dezactivarea integrării de către administrator revocă toate dispozitivele. Lucrările deja predate la CUPS se anulează separat. Verifică în Cloudflare că API-ul primește cererile autorizate, inclusiv antetele DPoP, fără redirecționări HTML. Păstrează politicile de acces și limitele de transfer.
+
+### Actualizări private pentru Windows
+
+1. Din [GitHub](https://github.com/settings/personal-access-tokens/new) creează un token **fine-grained** cu acces doar la repository-ul privat al clientului Windows. La **Repository permissions** acordă **Contents → Read-only**. Notează data expirării pentru reînnoire.
+2. În Coolify adaugă `CONNECT_GITHUB_TOKEN` ca secret de runtime al aplicației PrintHub. Păstrează-l în afara codului, a buildului și a calculatorului client. Nu folosi cheia de semnare ca token de descărcare.
+3. Actualizează sursele din ramura `feature/printhub-connect`, rulează `./scripts/build-pi coolify-build` pe Pi și dă **Redeploy** cu `/docker-compose.pi.yaml`. Păstrează domeniul și volumele existente. Instalează o singură dată versiunea 1.0.0 sau mai nouă din GitHub Releases pe fiecare PC.
+
+Dispozitivele asociate verifică versiunea la prima sincronizare și apoi o dată pe oră, când nu au lucrări în curs. Serverul păstrează metadatele ultimei versiuni stabile până la 10 minute și transmite fișierul la cerere. Tokenul GitHub rămâne pe server. Clientul verifică SHA-256, semnătura și identitatea pachetului. Windows activează actualizarea la următoarea pornire dacă aplicația rulează. Fără token, verificarea returnează `version: null`. O eroare GitHub nu blochează imprimarea.
 
 ### API v1
 
@@ -137,6 +145,7 @@ Rutele de mai jos sunt relative la `/api/connect/v1`. Asocierea folosește un pr
 |---|---|
 | POST /pair | Primește name și version. Codul este valabil 5 minute. |
 | POST /token | Primește deviceCode sau refreshToken și verifică cheia. Interogare la 5 secunde, cu respectarea Retry-After. |
+| GET /updates, GET /updates/{version} | Metadatele ultimei versiuni stabile și descărcarea autentificată a instalatorului x64 aferent. |
 | GET /me, GET /printers | Identitate și politică PDF, respectiv destinațiile permise și opțiunile detectate prin IPP. |
 | POST /jobs | Corp application/pdf, Idempotency-Key UUID și X-Document cu JSON UTF-8 în base64url. Metadatele sunt clientJobId, printerId, title și options cu copies, media, colorMode, sides. |
 | GET /jobs, GET /jobs/{id} | Lista dispozitivului, câte 50 de cereri cu offset sau filtrare după clientJobId, respectiv starea cererii. |
@@ -152,7 +161,7 @@ Cu Node.js 24 și dependențele instalate, din dashboard rulează următoarele c
 
 ```sh
 npm run build
-node --test tests/policies.test.mjs tests/connect.mjs
+node --test tests/policies.test.mjs tests/connect.mjs tests/updates.mjs
 python3 -B -m unittest discover -s tests
 ```
 
