@@ -80,6 +80,7 @@ Pentru revenire, identifică o versiune disponibilă pentru toate cele trei serv
 
 ## Imprimare și limitele driverului
 
+- PrintHub cere CUPS să imprime de la ultima pagină la prima, astfel încât prima pagină să ajungă deasupra teancului la imprimantele care scot foile cu fața în sus. Regula se aplică tuturor imprimantelor din PrintHub pentru lucrările din browser, cele din PrintHub Connect și retipăririle din istoric. Se inversează doar paginile selectate, iar fiecare copie formează un set separat. PDF-ul păstrat și previzualizarea rămân în ordinea de citire. Lucrările trimise direct prin IPP folosesc opțiunile clientului respectiv.
 - PDF.js randează local câte o pagină din fișier sau din istoric, cu zoom și navigare. La încărcare, previzualizarea reflectă culoarea și formatul hârtiei. Pentru PDF-uri cu mai multe pagini, lasă selecția goală pentru toate sau scrie un interval, de exemplu `1,3-5`. Se arhivează și se reimprimă numai paginile alese. Orientarea paginilor PDF se păstrează. Pentru imagini, previzualizarea folosește dimensiunile foii, orientarea și aceleași margini ca PDF-ul generat. Driverul poate aplica propria zonă imprimabilă.
 - Tabelul indică paginile din PDF înainte de multiplicarea copiilor și mărimea PDF-ului arhivat. Documentele mai vechi sunt indexate treptat. Pentru lucrări IPP externe, valorile depind de datele din CUPS.
 - Graficele din **Lucrări** acoperă istoricul disponibil înaintea filtrelor din tabel. Sursele numără trimiterile, iar imprimantele și paginile numără lucrările finalizate. Se preferă numărul de pagini raportat de CUPS, apoi paginile PDF înmulțite cu numărul de copii. Lipsa unei valori nu adaugă pagini. Sursa este estimată pe baza browserului. Lucrările vechi au sursă necunoscută, iar cele externe sunt grupate la IPP / CUPS. Ștergerea unei lucrări o elimină și din statistici.
@@ -119,3 +120,50 @@ Verifică regulile de încărcare și selecția alertelor cu Node 24. Într-o in
 node --test tests/policies.test.mjs
 docker exec -i NUME_CONTAINER_CONVERTER python3 - < tests/converter.py
 ```
+
+## PrintHub Connect pentru Windows (pilot)
+
+Integrarea este dezactivată inițial. Serviciul web, conturile existente, CUPS și convertorul rămân în aceleași containere. Tipărirea funcționează cu configurația existentă. Actualizările Windows necesită un token GitHub separat. Pentru pilot folosește un mediu izolat, cu propria copie de test a datelor și o coadă de test. Verifică restaurarea unei copii consistente SQLite înainte de actualizare.
+
+1. Administratorul activează **Setări → Setări server → PrintHub Connect**. PDF trebuie permis în politica de încărcare. Windows trimite rezultatul randat și nu mai există o modalitate sigură de a determina extensia documentului sursă.
+2. În client introdu originea HTTPS identică cu BETTER_AUTH_URL. Începând cu 1.0.1, aplicația copiază codul și deschide browserul implicit. Calculatorul se asociază automat cu sesiunea activă sau cu utilizatorul care se autentifică în următoarele 5 minute. Verifică mai întâi contul activ pe un PC partajat. O pagină temporară de la 127.0.0.1 trimite un formular direct la `/api/connect/local`. Păstrează antetele Origin și Sec-Fetch pentru această navigare. Dacă browserul blochează transferul, introdu codul pe `/connect` și confirmă manual dispozitivul. Nu trimite codurile altor persoane.
+3. Alege și salvează explicit imprimanta în client. La schimbarea identității cozii, trebuie aleasă din nou. Starea „Finalizată” este cea raportată de CUPS.
+4. Revocarea din Setări cont șterge înregistrarea PC-ului și oprește cererile locale aflate în așteptare. La prima pornire după actualizare se elimină și înregistrările revocate anterior. Istoricul lucrărilor deja predate la CUPS se păstrează. Dezactivarea integrării de către administrator revocă toate dispozitivele. Lucrările deja predate la CUPS se anulează separat. Verifică în Cloudflare că API-ul primește cererile autorizate, inclusiv antetele DPoP, fără redirecționări HTML. Păstrează politicile de acces și limitele de transfer.
+
+### Actualizări private pentru Windows
+
+1. Din [GitHub](https://github.com/settings/personal-access-tokens/new) creează un token **fine-grained** cu acces doar la repository-ul privat al clientului Windows. La **Repository permissions** acordă **Contents → Read-only**. Notează data expirării pentru reînnoire.
+2. În Coolify adaugă `CONNECT_GITHUB_TOKEN` ca secret de runtime al aplicației PrintHub. Păstrează-l în afara codului, a buildului și a calculatorului client. Nu folosi cheia de semnare ca token de descărcare.
+3. Actualizează sursele din ramura `feature/printhub-connect`, rulează `./scripts/build-pi coolify-build` pe Pi și dă **Redeploy** cu `/docker-compose.pi.yaml`. Păstrează domeniul și volumele existente. Instalează o singură dată versiunea 1.0.0 sau mai nouă din GitHub Releases pe fiecare PC.
+
+Dispozitivele asociate verifică versiunea la prima sincronizare și apoi o dată pe oră, când nu au lucrări în curs. Serverul păstrează metadatele ultimei versiuni stabile până la 10 minute și transmite fișierul la cerere. Tokenul GitHub rămâne pe server. Clientul verifică SHA-256, semnătura și identitatea pachetului. Windows activează actualizarea la următoarea pornire dacă aplicația rulează. Fără token, verificarea returnează `version: null`. O eroare GitHub nu blochează imprimarea.
+
+### API v1
+
+Rutele de mai jos sunt relative la `/api/connect/v1`. Asocierea folosește un protocol dedicat cu aprobare în sesiunea Better Auth. Tokenurile opace, separate de cookie-urile web, sunt stocate pe server prin amprente. Cererile clientului includ dovada DPoP ES256 conform RFC 9449 pentru metoda și URL-ul extern fără query. Accesul durează 10 minute, cu rotația credențialului de reînnoire până la 30 de zile de la asociere.
+
+| Rută | Rol |
+|---|---|
+| POST /pair | Primește name și version. Codul este valabil 5 minute. |
+| POST /token | Primește deviceCode sau refreshToken și verifică cheia. Interogare la 5 secunde, cu respectarea Retry-After. |
+| GET /updates, GET /updates/{version} | Metadatele ultimei versiuni stabile și descărcarea autentificată a instalatorului x64 aferent. |
+| GET /me, GET /printers | Identitate și politică PDF, respectiv destinațiile permise și opțiunile detectate prin IPP. |
+| POST /jobs | Corp application/pdf, Idempotency-Key UUID și X-Document cu JSON UTF-8 în base64url. Metadatele sunt clientJobId, printerId, title și options cu copies, media, colorMode, sides. |
+| GET /jobs, GET /jobs/{id} | Lista dispozitivului, câte 50 de cereri cu offset sau filtrare după clientJobId, respectiv starea cererii. |
+| POST /jobs/{id}/cancel, POST /logout | Anulare verificată sau revocarea asocierii active. |
+
+Pentru resurse clientul transmite `Authorization: DPoP <token>` și o dovadă nouă cu ath. Dispozitivul unui administrator are acces doar la lucrările propriei asocieri. Interfața web păstrează regulile existente de administrare.
+
+La răspunsul 202, documentul este în SQLite. Monitorul preia lucrarea și revalidează accesul înainte de apelul CUPS. O încercare ambiguă este reconciliată după eticheta internă, coadă, autor și intervalul de timp. O lucrare UNKNOWN nu se retrimite automat. Dacă nu există corespondent, administratorul poate elimina manual înregistrarea după cel puțin cinci minute și verificarea fizică. Această operație șterge copia și nu anulează pagini deja ieșite. După ștergere, o referință de deduplicare este păstrată șapte zile, fără document sau titlu. La revenirea la versiunea precedentă, rezolvă toate cererile nepredate înainte de schimbarea imaginii.
+
+### Verificare locală
+
+Cu Node.js 24 și dependențele instalate, din dashboard rulează următoarele comenzi.
+
+```sh
+npm run build
+node --test tests/policies.test.mjs tests/connect.mjs tests/updates.mjs
+python3 -B -m unittest discover -s tests
+```
+
+Testul Connect folosește o copie temporară a serverului standalone, autentificare Better Auth reală și un simulator Python care înregistrează predarea și întrerupe răspunsul. Nu conectează imprimanta fizică. Pentru validarea completă sunt necesare și o imprimare Windows și o probă separată cu driverul real.

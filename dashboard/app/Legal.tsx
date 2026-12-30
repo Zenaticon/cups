@@ -138,6 +138,9 @@ export default function Legal({ page }: { page: string }) {
             <p className="text-dim">
               Better Auth folosește cookie-uri pentru sesiune (7 zile, cu
               reînnoire la utilizare), verificarea în doi pași și passkeys.
+              Pentru asocierea automată a calculatorului, PrintHub Connect folosește
+              un cookie temporar, <code>__Host-printhub-connect</code>, șters după
+              asociere sau după cel mult 5 minute. Site-ul nu citește clipboardul.
               Cookie-ul <code>printhub-consent</code> reține alegerea ta timp de
               180 de zile. Blocarea cookie-urilor necesare poate împiedica
               autentificarea.

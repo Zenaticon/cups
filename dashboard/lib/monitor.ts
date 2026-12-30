@@ -1,3 +1,5 @@
+import { cleanup } from "./connect/devices";
+import { dispatch } from "./connect/jobs";
 import { server } from "./server";
 import { backfillPages, getLive } from "./printing";
 const state = globalThis as typeof globalThis & {
@@ -9,9 +11,15 @@ export function startMonitor() {
     let nextPoll = 15000;
     try {
       const { db } = await server();
+      cleanup(db);
       await backfillPages(db);
       const live = await getLive(db);
-      if (live.printers.some((p) => p.state === 4)) nextPoll = 4000;
+      await dispatch(db, live);
+      if (
+        db.prepare("SELECT 1 FROM connect_requests WHERE phase='QUEUED'").get()
+      )
+        nextPoll = 1000;
+      else if (live.printers.some((p) => p.state === 4)) nextPoll = 4000;
     } catch {
       console.warn("PrintHub: monitorul așteaptă conexiunea CUPS.");
     } finally {

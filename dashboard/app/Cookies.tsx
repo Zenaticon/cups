@@ -33,18 +33,25 @@ export function rememberPaper(media: string) {
   if (read("printhub-consent") === "all") write("printhub-paper", media);
 }
 
-export function LegalLinks() {
+export function LegalLinks({ compact = false }: { compact?: boolean }) {
   const year = new Date().getFullYear();
   return (
     <footer className="mt-auto border-t border-line bg-paper px-4 py-5 text-xs text-dim peer-data-[panel]:pb-[calc(94px+env(safe-area-inset-bottom))] panel:px-[3vw] panel:peer-data-[panel]:ml-[193px] panel:peer-data-[panel]:pb-5 roomy:px-[5vw] roomy:peer-data-[panel]:ml-[235px]">
-      <div className="mx-auto flex max-w-[1170px] flex-wrap items-center justify-between gap-4">
+      <div
+        className={
+          "mx-auto flex max-w-[1170px] flex-col-reverse items-center justify-center gap-3 text-center " +
+          (compact
+            ? ""
+            : "panel:flex-row panel:flex-wrap panel:justify-between panel:text-left")
+        }
+      >
         <span>
           © {year > 2026 ? "2026-" + year : "2026"} PrintHub. Toate drepturile
           rezervate.
         </span>
         <nav
           aria-label="Informații legale"
-          className="ml-auto flex flex-wrap justify-end gap-x-4 gap-y-2 [&>*:hover]:text-action [&>*:hover]:underline"
+          className="flex flex-wrap justify-center gap-x-4 gap-y-2 [&>*:hover]:text-action [&>*:hover]:underline"
         >
           <Link href="/termeni">Termeni și condiții</Link>
           <Link href="/privacy">Confidențialitate</Link>

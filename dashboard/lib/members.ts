@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { DatabaseSync } from "node:sqlite";
 import type { Viewer } from "./server";
 import { settings, server } from "./server";
+import { transaction } from "./connect/devices";
 import { allEvents } from "./events";
 import { preferences } from "./preferences";
 import { Problem, purgeDocuments, bridge } from "./printing";
@@ -46,6 +47,7 @@ export const userActions = [
   "invite",
   "preferences",
   "alertEvents",
+  "alertRules",
   "defaultPrinter",
   "verifyCurrent",
 ];
@@ -89,6 +91,45 @@ export async function account(
       body: { email: user.email, callbackURL: "/cont" },
     });
     return { message: "Verifică linkul primit prin email." };
+  }
+  if (action === "alertRules") {
+    const events = z.array(z.enum(allEvents)).max(allEvents.length);
+    const rules = z
+      .strictObject({
+        browser: z.boolean(),
+        emailAlert: z.boolean(),
+        browserEvents: events,
+        emailEvents: events,
+        subscription: z.unknown().optional(),
+        localOnly: z.boolean().optional(),
+      })
+      .parse(data);
+    return transaction(db, () => {
+      const current = preferences(db, user.id);
+      if (
+        rules.emailAlert &&
+        !current.emailAlert &&
+        (!user.emailVerified || !canMail)
+      )
+        throw new Problem("Verifică adresa și configurarea Gmail SMTP.");
+      if (!rules.browser)
+        db.prepare("DELETE FROM subscriptions WHERE uid=?").run(user.id);
+      else if (rules.subscription) subscribe(db, user.id, rules.subscription);
+      else if (!current.browser && !rules.localOnly)
+        throw new Problem("Lipsește abonamentul push.");
+      db.prepare(
+        `INSERT INTO preferences(uid,browser,emailAlert,browserEvents,emailEvents) VALUES(?,?,?,?,?)
+        ON CONFLICT(uid) DO UPDATE SET browser=excluded.browser,emailAlert=excluded.emailAlert,
+        browserEvents=excluded.browserEvents,emailEvents=excluded.emailEvents`,
+      ).run(
+        user.id,
+        Number(rules.browser),
+        Number(rules.emailAlert),
+        JSON.stringify([...new Set(rules.browserEvents)]),
+        JSON.stringify([...new Set(rules.emailEvents)]),
+      );
+      return {};
+    });
   }
   if (action === "alertEvents") {
     const { channel, events } = z

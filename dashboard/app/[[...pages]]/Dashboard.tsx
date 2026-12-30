@@ -90,6 +90,9 @@ const labels: Record<string, string> = {
 };
 const inQueue = (j: Job) => j.state >= 3 && j.state < 7;
 const empty: Snapshot = {
+  connectEnabled: false,
+  devices: [],
+  pendingConnect: [],
   printers: [],
   uploads: defaultUploads,
   jobs: [],
@@ -532,7 +535,7 @@ export default function Dashboard({
     <div data-panel="" className="peer flex-1 bg-page text-ink">
       <aside className="flex items-center justify-between bg-[#12192e] px-4 py-3 text-white panel:fixed panel:inset-y-0 panel:left-0 panel:w-[193px] panel:flex-col panel:items-stretch panel:justify-start panel:px-2.5 panel:py-[26px] panel:[&>div:first-child]:px-2.5 roomy:w-[235px] roomy:px-[18px] roomy:pt-8 roomy:pb-5">
         <Brand />
-        <nav className="fixed inset-x-0 bottom-0 z-10 grid auto-cols-fr grid-flow-col gap-1 bg-[#12192e] px-1 pt-2 pb-[calc(8px+env(safe-area-inset-bottom))] panel:static panel:mt-[58px] panel:grid-flow-row panel:gap-[7px] panel:p-0">
+        <nav className="fixed inset-x-0 bottom-0 z-30 grid auto-cols-fr grid-flow-col gap-1 bg-[#12192e] px-1 pt-2 pb-[calc(8px+env(safe-area-inset-bottom))] panel:static panel:mt-[58px] panel:grid-flow-row panel:gap-[7px] panel:p-0">
           {tabs
             .filter((t) => user.admin || t.path !== "utilizatori")
             .map(({ path, text, Icon }, i) => (
@@ -574,7 +577,7 @@ export default function Dashboard({
           </Button>
         </div>
       </aside>
-      <main className="px-4 pt-6 pb-7 panel:ml-[193px] panel:px-[3vw] panel:py-[30px] roomy:ml-[235px] roomy:px-[5vw] roomy:pt-10 roomy:pb-8">
+      <main className="isolate px-4 pt-6 pb-7 panel:ml-[193px] panel:px-[3vw] panel:py-[30px] roomy:ml-[235px] roomy:px-[5vw] roomy:pt-10 roomy:pb-8">
         <div className="mx-auto grid max-w-[1170px] grid-cols-1 gap-4 panel:gap-[19px]">
           <header
             className={
@@ -593,7 +596,9 @@ export default function Dashboard({
                   {offline ? "Deconectat" : "CUPS conectat"}
                 </small>
               )}
-              <h1 className={ui.title}>{tabs[tab].title}</h1>
+              <h1 className={ui.title}>
+                {user.admin && path === "cont" ? "Setări" : tabs[tab].title}
+              </h1>
             </div>
             <div className={ui.actions}>
               {busy ? (
@@ -802,6 +807,60 @@ export default function Dashboard({
                 </section>
               )}
               {tab === 2 && <JobStats data={data} admin={user.admin} />}
+              {tab === 2 &&
+                data.pendingConnect.map((j) => (
+                  <div
+                    key={j.id}
+                    className={
+                      ui.box +
+                      " mt-3 flex flex-wrap items-center justify-between gap-3 p-4"
+                    }
+                  >
+                    <div className="wrap-anywhere">
+                      <strong>
+                        {j.title} · {j.printer} · {j.author}
+                      </strong>
+                      <p>
+                        {j.phase === "QUEUED"
+                          ? "În așteptare pe server"
+                          : j.phase === "SUBMITTING"
+                            ? "Se transmite la CUPS"
+                            : "Rezultat incert. Verifică imprimanta înainte de a reimprima."}
+                      </p>
+                    </div>
+                    {j.phase === "UNKNOWN" &&
+                      user.admin &&
+                      j.started &&
+                      Date.now() / 1000 - j.started > 300 && (
+                        <Button
+                          variant="danger-soft"
+                          isDisabled={busy}
+                          onPress={() => {
+                            if (
+                              confirm(
+                                "Ai verificat imprimanta? Elimini copia din PrintHub fără a retrimite documentul. Operația este definitivă.",
+                              )
+                            )
+                              void run("dismissUnknown", {
+                                id: j.id,
+                                confirm: true,
+                              });
+                          }}
+                        >
+                          Elimină după verificare
+                        </Button>
+                      )}
+                    {j.phase === "QUEUED" && (
+                      <Button
+                        variant="secondary"
+                        isDisabled={busy}
+                        onPress={() => run("cancelWaiting", { id: j.id })}
+                      >
+                        Anulează
+                      </Button>
+                    )}
+                  </div>
+                ))}
               {(tab === 2 || tab === 0) && (
                 <section className={ui.jobs}>
                   <div className={ui.row}>

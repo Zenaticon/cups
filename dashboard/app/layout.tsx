@@ -1,4 +1,4 @@
-import { CookieBanner, LegalLinks } from "./Cookies";
+import { CookieBanner } from "./Cookies";
 import { Providers } from "./providers";
 import type { ReactNode } from "react";
 import "./globals.css";
@@ -17,7 +17,6 @@ export default function Layout({ children }: { children: ReactNode }) {
         <Providers>
           <CookieBanner />
           {children}
-          <LegalLinks />
         </Providers>
       </body>
     </html>

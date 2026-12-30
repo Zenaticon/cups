@@ -112,9 +112,35 @@ def purge(c, items):
     return {}
 
 
+def connect_printer(c, name):
+    attrs = c.getPrinterAttributes(name=name, requested_attributes=[
+        "printer-uuid", "media-supported", "print-color-mode-supported", "sides-supported",
+        "copies-supported", "color-supported", "printer-is-accepting-jobs"])
+    uuid = attrs.get("printer-uuid", "")
+    if not uuid.startswith("urn:uuid:"):
+        return None
+    sizes = [str(x).lower() for x in strings(attrs.get("media-supported"))]
+    media = [key for key, prefix in (("A4", "iso_a4_"), ("A5", "iso_a5_"), ("Letter", "na_letter_"))
+             if any(v == key.lower() or v.startswith(prefix) for v in sizes)]
+    colors = strings(attrs.get("print-color-mode-supported"))
+    allowed = [m for m in ("color", "monochrome") if m in colors]
+    if not allowed:
+        allowed = ["monochrome"]
+        if attrs.get("color-supported"):
+            allowed.append("color")
+    sides = ["one-sided"] + [v for v in strings(attrs.get("sides-supported"))
+                             if v in ("two-sided-short-edge", "two-sided-long-edge")]
+    copies = attrs.get("copies-supported")
+    max_copies = min(99, copies[1]) if isinstance(copies, tuple) and len(copies)==2 else 1
+    return dict(name=name, uuid=uuid, media=media, colors=allowed, sides=sides, maxCopies=max_copies,
+                accepting=attrs.get("printer-is-accepting-jobs", False))
+
+
 def execute(c, data):
     action = data["action"]
     name = data.get("printer")
+    if action == "connect-printers":
+        return [item for queue in c.getPrinters() if (item := connect_printer(c, queue))]
     if action == "snapshot":
         jobs = c.getJobs(which_jobs="all", requested_attributes=FIELDS)
         printers = {n: {**p, **attributes(c, n)} for n, p in c.getPrinters().items()}
@@ -207,7 +233,16 @@ def execute(c, data):
         with tempfile.NamedTemporaryFile(suffix=".pdf") as document:
             document.write(sys.stdin.buffer.read())
             document.flush()
-            return dict(id=c.printFile(name, document.name, data["title"], data["options"]))
+            if "expectedUuid" in data:
+                current = connect_printer(c, name)
+                if not current or current["uuid"] != data["expectedUuid"] or not current["accepting"]:
+                    return dict(rejected=True)
+            # The Canon delivers sheets face up. Let CUPS reverse the output
+            # once, after page selection, without changing the archived PDF.
+            options = {**data["options"], "outputorder": "reverse"}
+            if int(options.get("copies", "1")) > 1:
+                options["Collate"] = "True"
+            return dict(id=c.printFile(name, document.name, data["title"], options))
     else:
         raise ValueError("Operație necunoscută.")
     return {}
@@ -221,7 +256,7 @@ def main():
         data = json.loads(sys.stdin.buffer.readline(65536))
         connection = cups.Connection()
         # Authenticate before reading jobs. Anonymous IPP queries omit titles and owners.
-        if data["action"] in ("add", "discover", "snapshot", "purge", "cancel", "delete", "hold", "release", "restart", "document"):
+        if data["action"] in ("add", "discover", "connect-printers", "snapshot", "purge", "cancel", "delete", "hold", "release", "restart", "document"):
             connection.adminGetServerSettings()
         result = execute(connection, data)
         if result is not None:

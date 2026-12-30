@@ -17,10 +17,22 @@ import {
 } from "react-email";
 
 export type Message =
-  | { kind: "verify" | "invite" | "change"; username: string; url: string }
+  | {
+      kind: "reset" | "verify" | "invite" | "change";
+      username: string;
+      url: string;
+    }
   | { kind: "printer"; printer: string; status: string; url: string };
 
 const accountCopy = {
+  reset: {
+    title: "Resetează parola PrintHub",
+    intro:
+      "Am primit o cerere de resetare a parolei contului tău. Alege o parolă nouă pentru a te conecta din nou.",
+    action: "Alege o parolă nouă",
+    expiry:
+      "Linkul este valabil 30 de minute și poate fi folosit o singură dată.",
+  },
   verify: {
     title: "Confirmă adresa de email",
     intro:

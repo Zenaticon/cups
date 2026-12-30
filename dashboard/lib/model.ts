@@ -40,6 +40,23 @@ export type Member = {
   admin: boolean;
 };
 export type Snapshot = {
+  connectEnabled: boolean;
+  devices: {
+    id: string;
+    name: string;
+    version: string;
+    created: number;
+    seen: number;
+    renew: number;
+  }[];
+  pendingConnect: {
+    author: string;
+    started: number | null;
+    id: string;
+    phase: string;
+    title: string;
+    printer: string;
+  }[];
   uploads: import("./formats").UploadPolicy;
   printers: Printer[];
   jobs: Job[];

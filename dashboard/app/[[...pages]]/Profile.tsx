@@ -3,7 +3,11 @@ import { waitForPrint } from "@/lib/job-state";
 import { allEvents, eventLabels, type PrinterEvent } from "@/lib/events";
 import { CheckField } from "../Controls";
 import * as ui from "@/app/ui";
-import { localAlerts, saveBrowserAlerts } from "@/lib/browser-alerts";
+import {
+  localAlerts,
+  saveAlertRules,
+  type AlertRules,
+} from "@/lib/browser-alerts";
 import { useState, type FormEvent } from "react";
 import { Button, Input, Switch } from "@heroui/react";
 import { Bell, Mail, Trash2, UserRound, KeyRound } from "lucide-react";
@@ -257,61 +261,6 @@ export function PreferenceSwitch({
   );
 }
 
-function EventChoices({
-  channel,
-  selected,
-  refresh,
-}: {
-  channel: "browser" | "email";
-  selected: PrinterEvent[];
-  refresh: () => Promise<void>;
-}) {
-  const [pending, setPending] = useState<PrinterEvent[]>(),
-    [error, setError] = useState("");
-  async function toggle(event: PrinterEvent, checked: boolean) {
-    if (pending) return;
-    const events = checked
-      ? [...selected, event]
-      : selected.filter((e) => e !== event);
-    setPending(events);
-    setError("");
-    try {
-      await call("alertEvents", { channel, events });
-      await refresh();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setPending(undefined);
-    }
-  }
-  return (
-    <fieldset className="grid gap-3 px-4 pb-6 sm:grid-cols-2 panel:px-6 roomy:grid-cols-3">
-      <legend className="sr-only">
-        {channel === "browser" ? "Evenimente browser" : "Evenimente email"}
-      </legend>
-      {allEvents.map((event) => (
-        <CheckField
-          key={event}
-          label={eventLabels[event]}
-          isDisabled={!!pending}
-          isSelected={(pending ?? selected).includes(event)}
-          onChange={(v) => void toggle(event, v)}
-        />
-      ))}
-      {!(pending ?? selected).length && (
-        <p className="col-span-full text-dim">
-          Niciun eveniment selectat. Nu vei primi alerte pe acest canal.
-        </p>
-      )}
-      {error && (
-        <p role="alert" className={ui.alert}>
-          {error}
-        </p>
-      )}
-    </fieldset>
-  );
-}
-
 export function Alerts({
   user,
   snapshot,
@@ -322,100 +271,126 @@ export function Alerts({
   refresh: () => Promise<void>;
 }) {
   const [local, setLocal] = useState(() => localAlerts(user.id));
-  const [retrying, setRetrying] = useState(false),
-    [error, setError] = useState("");
+  const [draft, setDraft] = useState<AlertRules>();
+  const [saving, setSaving] = useState(false),
+    [error, setError] = useState(""),
+    [saved, setSaved] = useState(false);
+  const { browser, emailAlert, browserEvents, emailEvents } = snapshot.prefs;
+  const rules = draft ?? { browser, emailAlert, browserEvents, emailEvents };
   const unavailable = !user.emailVerified || !snapshot.mail;
-  async function browser(enabled: boolean) {
+  function change(values: Partial<AlertRules>) {
+    setSaved(false);
     setError("");
-    setLocal(await saveBrowserAlerts(user.id, enabled, snapshot.publicKey));
-    await refresh();
+    setDraft({ ...rules, ...values });
   }
-  async function retry() {
-    if (retrying) return;
-    setRetrying(true);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setSaved(false);
+    setError("");
     try {
-      await browser(true);
+      setLocal(
+        await saveAlertRules(
+          user.id,
+          rules,
+          snapshot.publicKey,
+          !browser || local,
+        ),
+      );
+      await refresh();
+      setDraft(undefined);
+      setSaved(true);
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setRetrying(false);
+      setSaving(false);
     }
   }
   return (
-    <section className={ui.box}>
-      <div className={ui.setting}>
-        <Bell />
-        <div>
-          <h2 className={ui.heading}>Notificări în browser</h2>
-          <p className="text-dim">
-            La schimbarea stării imprimantei implicite.
-          </p>
-        </div>
-        <PreferenceSwitch
-          label="Notificări în browser"
-          selected={snapshot.prefs.browser}
-          disabled={retrying}
-          save={browser}
-        />
-      </div>
-      <EventChoices
-        channel="browser"
-        selected={snapshot.prefs.browserEvents}
-        refresh={refresh}
-      />
-      {local && snapshot.prefs.browser && (
-        <div className="grid gap-[9px] border-b border-line px-4 pb-[18px] text-[13px] wrap-anywhere panel:px-[22px] [&_.button]:justify-self-end">
-          <p role="status">
-            Serviciul push nu este disponibil. Notificările locale funcționează
-            doar cât timp PrintHub este deschis și browserul permite
-            actualizări.
-          </p>
-          <p className="text-dim">
-            În Brave, deschide <code>brave://settings/privacy</code>, activează
-            „Use Google services for push messaging”, repornește Brave și
-            permite notificările pentru acest site.
-          </p>
-          <Button
-            size="sm"
-            variant="secondary"
-            isDisabled={retrying}
-            onPress={() => void retry()}
+    <form className={ui.box} onSubmit={submit}>
+      {(["browser", "emailAlert"] as const).map((channel) => {
+        const push = channel === "browser";
+        const label = push ? "Notificări în browser" : "Notificări prin email";
+        const eventsKey = push ? "browserEvents" : "emailEvents";
+        const selected = rules[eventsKey];
+        const Icon = push ? Bell : Mail;
+        return (
+          <section
+            key={channel}
+            className="not-first:border-t not-first:border-line"
           >
-            {retrying ? "Se conectează…" : "Reîncearcă activarea push"}
-          </Button>
-          {error && (
-            <p role="alert" className={ui.alert}>
-              {error}
-            </p>
-          )}
-        </div>
-      )}
-      <div className={ui.setting}>
-        <Mail />
-        <div>
-          <h2 className={ui.heading}>Notificări prin email</h2>
-          <p className="text-dim">
-            {unavailable
-              ? "Necesită Gmail SMTP și o adresă verificată."
-              : "La schimbarea stării imprimantei implicite."}
+            <div className={ui.setting}>
+              <Icon />
+              <div>
+                <h2 className={ui.heading}>{label}</h2>
+                <p className="text-dim">
+                  {!push && unavailable
+                    ? "Necesită Gmail SMTP și o adresă verificată."
+                    : "La schimbarea stării imprimantei implicite."}
+                </p>
+              </div>
+              <Switch
+                aria-label={label}
+                isSelected={rules[channel]}
+                isDisabled={saving || (!push && unavailable && !emailAlert)}
+                onChange={(enabled) => change({ [channel]: enabled })}
+              >
+                <Switch.Content aria-label={label}>
+                  <Switch.Control>
+                    <Switch.Thumb />
+                  </Switch.Control>
+                </Switch.Content>
+              </Switch>
+            </div>
+            <fieldset className="grid gap-3 px-4 pb-6 sm:grid-cols-2 panel:px-6 roomy:grid-cols-3">
+              <legend className="sr-only">
+                {push ? "Evenimente browser" : "Evenimente email"}
+              </legend>
+              {allEvents.map((event) => (
+                <CheckField
+                  key={event}
+                  label={eventLabels[event]}
+                  isDisabled={saving}
+                  isSelected={selected.includes(event)}
+                  onChange={(checked) => {
+                    const events: PrinterEvent[] = checked
+                      ? [...selected, event]
+                      : selected.filter((e) => e !== event);
+                    change({ [eventsKey]: events });
+                  }}
+                />
+              ))}
+              {!selected.length && (
+                <p className="col-span-full text-dim">
+                  Niciun eveniment selectat. Nu vei primi alerte pe acest canal.
+                </p>
+              )}
+            </fieldset>
+            {push && local && browser && rules.browser && (
+              <p className={ui.note}>
+                Notificările locale funcționează doar cât timp PrintHub este
+                deschis. În Brave, activează „Use Google services for push
+                messaging” în <code>brave://settings/privacy</code>, repornește
+                browserul și salvează din nou regulile pentru a reîncerca
+                activarea push.
+              </p>
+            )}
+          </section>
+        );
+      })}
+      <div className={ui.row + " border-t border-line p-4 panel:p-6"}>
+        {error && (
+          <p role="alert" className={ui.alert}>
+            {error}
           </p>
-        </div>
-        <PreferenceSwitch
-          label="Notificări prin email"
-          selected={snapshot.prefs.emailAlert}
-          disabled={unavailable && !snapshot.prefs.emailAlert}
-          save={async (enabled) => {
-            await call("preferences", { channel: "email", enabled });
-            await refresh();
-          }}
-        />
+        )}
+        {saved && <p role="status">Regulile au fost salvate.</p>}
+        <Button className="ml-auto" type="submit" isDisabled={saving}>
+          {saving ? "Se salvează…" : "Salvează regulile"}
+        </Button>
       </div>
-      <EventChoices
-        channel="email"
-        selected={snapshot.prefs.emailEvents}
-        refresh={refresh}
-      />
-    </section>
+    </form>
   );
 }
 
