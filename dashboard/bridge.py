@@ -237,7 +237,12 @@ def execute(c, data):
                 current = connect_printer(c, name)
                 if not current or current["uuid"] != data["expectedUuid"] or not current["accepting"]:
                     return dict(rejected=True)
-            return dict(id=c.printFile(name, document.name, data["title"], data["options"]))
+            # The Canon delivers sheets face up. Let CUPS reverse the output
+            # once, after page selection, without changing the archived PDF.
+            options = {**data["options"], "outputorder": "reverse"}
+            if int(options.get("copies", "1")) > 1:
+                options["Collate"] = "True"
+            return dict(id=c.printFile(name, document.name, data["title"], options))
     else:
         raise ValueError("Operație necunoscută.")
     return {}
