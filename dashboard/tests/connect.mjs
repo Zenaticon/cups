@@ -1,8 +1,10 @@
 // Run after npm run build. A fresh standalone copy, test identities and a
 // recording Python bridge keep the live PrintHub DB, CUPS and SMTP out of reach.
+import { request } from "node:http";
 import { spawn } from "node:child_process";
 import {
   mkdtempSync,
+  mkdirSync,
   cpSync,
   writeFileSync,
   rmSync,
@@ -95,6 +97,24 @@ elif req['action']=='cancel':
 else:sys.exit(2)
 `,
   );
+  // Start with the original cascade relationship and a previously revoked PC.
+  // The new schema must keep the submission ledger even before any login.
+  mkdirSync(join(dir, "data"), { recursive: true });
+  const old = new DatabaseSync(join(dir, "data/printhub.db"));
+  old.exec(`PRAGMA foreign_keys=OFF;
+    CREATE TABLE connected_devices(
+      id TEXT PRIMARY KEY,owner TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+      jkt TEXT NOT NULL,name TEXT NOT NULL,version TEXT NOT NULL,created INTEGER NOT NULL,
+      seen INTEGER NOT NULL,access TEXT UNIQUE,refresh TEXT UNIQUE,expires INTEGER NOT NULL,
+      renew INTEGER NOT NULL,revoked INTEGER);
+    INSERT INTO connected_devices VALUES('old','removed','key','old-PC','1.0.0',1,1,NULL,NULL,1,1,1);
+    CREATE TABLE connect_requests(
+      id TEXT PRIMARY KEY,device TEXT NOT NULL REFERENCES connected_devices(id) ON DELETE CASCADE,
+      client TEXT NOT NULL,fingerprint TEXT NOT NULL,target TEXT NOT NULL,phase TEXT NOT NULL,
+      created INTEGER NOT NULL,started INTEGER,uuid TEXT,removed INTEGER,UNIQUE(device,client));
+    CREATE INDEX connect_pending ON connect_requests(phase,created);
+    INSERT INTO connect_requests VALUES('past','old','client','fingerprint','printer','SUBMITTED',1,1,NULL,NULL);`);
+  old.close();
   const child = spawn(process.execPath, ["server.js"], {
     cwd: dir,
     env: {
@@ -125,6 +145,15 @@ else:sys.exit(2)
     await wait(100);
   }
   const db = new DatabaseSync(join(dir, "data/printhub.db"));
+  assert.equal(
+    db.prepare("SELECT count(*) n FROM connected_devices").get().n,
+    0,
+  );
+  assert.equal(
+    db.prepare("SELECT device FROM connect_requests WHERE id='past'").get()
+      .device,
+    null,
+  );
   db.function("invited", () => 1);
   t.after(() => db.close());
   async function login(name) {
@@ -146,10 +175,14 @@ else:sys.exit(2)
       .getSetCookie()
       .map((s) => s.split(";")[0])
       .join("; ");
-    return async (action, body = {}, expected = 200) => {
+    return async (action, body = {}, expected = 200, extraCookie = "") => {
       const result = await fetch(url + "/api/panel?action=" + action, {
         method: "POST",
-        headers: { cookie, origin: url, "x-printhub": "1" },
+        headers: {
+          cookie: cookie + extraCookie,
+          origin: url,
+          "x-printhub": "1",
+        },
         body: JSON.stringify(body),
       });
       assert.equal(result.status, expected, action);
@@ -163,6 +196,84 @@ else:sys.exit(2)
   await pc("pair", null, {}, {}, 403);
   await user("connectSetting", { enabled: true }, 403);
   await admin("connectSetting", { enabled: true });
+  const rules = {
+    browser: true,
+    localOnly: true,
+    browserEvents: ["paper", "jam"],
+    emailAlert: false,
+    emailEvents: [],
+  };
+  await admin("alertRules", rules);
+  const prefs = () =>
+    db
+      .prepare(
+        "SELECT browser,emailAlert,browserEvents,emailEvents FROM preferences WHERE uid='owner'",
+      )
+      .get();
+  assert.equal(prefs().browser, 1);
+  assert.deepEqual(JSON.parse(prefs().browserEvents), rules.browserEvents);
+  assert.deepEqual(JSON.parse(prefs().emailEvents), []);
+  await admin(
+    "alertRules",
+    { ...rules, browser: false, emailAlert: true },
+    400,
+  );
+  assert.equal(prefs().browser, 1);
+  await admin(
+    "alertRules",
+    { ...rules, browser: false, browserEvents: ["invalid"] },
+    400,
+  );
+  assert.equal(prefs().browser, 1);
+  const local = client();
+  const link = await local("pair", null, {
+    name: "Personal-PC",
+    version: "1.0.1",
+  });
+  const handoff = async (origin) => {
+    // fetch forces Sec-Fetch-Mode to cors. Model an actual form navigation.
+    const response = await new Promise((resolve, reject) => {
+      const req = request(
+        url + "/api/connect/local",
+        {
+          method: "POST",
+          headers: {
+            origin,
+            "sec-fetch-mode": "navigate",
+            "sec-fetch-dest": "document",
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+        },
+        resolve,
+      );
+      req.on("error", reject);
+      req.end(new URLSearchParams({ handoff: link.browserCode }).toString());
+    });
+    response.resume();
+    assert.equal(response.statusCode, 303);
+    assert.equal(response.headers.location, url + "/connect");
+    return response.headers["set-cookie"]?.[0] ?? null;
+  };
+  assert.equal(await handoff("https://external.invalid"), null);
+  const cookie = await handoff("http://127.0.0.1:51345");
+  assert.match(cookie, /HttpOnly/i);
+  const claim = "; " + cookie.split(";")[0];
+  await admin("linkLocal", { code: link.userCode }, 403);
+  await admin("linkLocal", { code: "WRONG" }, 403, claim);
+  await admin("linkLocal", { code: link.userCode }, 200, claim);
+  await user("linkLocal", { code: link.userCode }, 403, claim);
+  db.exec("UPDATE connect_codes SET poll=0");
+  const associated = await local("token", null, {
+    deviceCode: link.deviceCode,
+  });
+  assert.equal(associated.owner, "owner");
+  await local("logout", associated.accessToken, {});
+  assert.equal(
+    db
+      .prepare("SELECT 1 FROM connected_devices WHERE id=?")
+      .get(associated.deviceId),
+    undefined,
+  );
   async function pair(api, panel) {
     const code = await api("pair", null, { name: "TEST-PC", version: "0.1" });
     assert.equal(
@@ -273,10 +384,26 @@ else:sys.exit(2)
   await pc("jobs/" + first.jobId + "/cancel", access, {}, {}, 202);
   assert.equal((await pc("jobs/" + first.jobId, access)).status, "CANCELED");
   await admin("revokeDevice", { id: a.deviceId });
+  assert.equal(
+    db.prepare("SELECT 1 FROM connected_devices WHERE id=?").get(a.deviceId),
+    undefined,
+  );
+  assert.equal(
+    db
+      .prepare("SELECT device FROM connect_requests WHERE id=?")
+      .get(first.jobId).device,
+    null,
+  );
+  assert.ok(db.prepare("SELECT 1 FROM documents WHERE id=?").get(first.jobId));
   await pc("me", access, undefined, {}, 401);
   await pc("token", null, { refreshToken: saved.refreshToken }, {}, 403);
   assert.equal((await other("me", b.accessToken)).owner, "second");
   assert.equal((await secondPc("me", companion.accessToken)).owner, "owner");
   await admin("connectSetting", { enabled: false });
   await secondPc("me", companion.accessToken, undefined, {}, 403);
+  assert.equal(
+    db.prepare("SELECT count(*) n FROM connected_devices").get().n,
+    0,
+  );
+  assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
 });

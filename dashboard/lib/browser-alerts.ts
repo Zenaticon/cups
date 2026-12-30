@@ -36,14 +36,21 @@ async function register(publicKey: string) {
   });
 }
 
-export async function saveBrowserAlerts(
+export type AlertRules = Pick<
+  Snapshot["prefs"],
+  "browser" | "emailAlert" | "browserEvents" | "emailEvents"
+>;
+
+export async function saveAlertRules(
   uid: string,
-  enabled: boolean,
+  rules: AlertRules,
   publicKey: string,
+  registerBrowser: boolean,
 ) {
+  const enabled = rules.browser;
   let subscription: PushSubscription | undefined;
   const wasLocal = localAlerts(uid);
-  if (enabled) {
+  if (enabled && registerBrowser) {
     if (!window.isSecureContext)
       throw Error("Notificările necesită o conexiune HTTPS.");
     if (!("Notification" in window))
@@ -70,11 +77,10 @@ export async function saveBrowserAlerts(
       }
     }
   }
-  const localOnly = enabled && !subscription;
+  const localOnly = enabled && (registerBrowser ? !subscription : wasLocal);
   try {
-    await call("preferences", {
-      channel: "browser",
-      enabled,
+    await call("alertRules", {
+      ...rules,
       subscription,
       localOnly,
     });

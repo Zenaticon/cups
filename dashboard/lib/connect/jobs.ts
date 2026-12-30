@@ -180,7 +180,7 @@ export async function accept(
 }
 type Row = {
   id: string;
-  device: string;
+  device: string | null;
   client: string;
   target: string;
   phase: string;

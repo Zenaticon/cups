@@ -10,11 +10,11 @@ import { call } from "@/lib/panel-client";
 import { time } from "@/lib/display";
 
 export default function Devices({
-  admin,
+  server = false,
   data,
   refresh,
 }: {
-  admin: boolean;
+  server?: boolean;
   data: Snapshot;
   refresh: () => Promise<void>;
 }) {
@@ -38,7 +38,7 @@ export default function Devices({
       setBusy(false);
     }
   }
-  if (!admin && !data.connectEnabled && !data.devices.length) return null;
+  if (!server && !data.connectEnabled && !data.devices.length) return null;
   return (
     <section className={ui.box}>
       <div className={ui.setting}>
@@ -46,12 +46,14 @@ export default function Devices({
         <div>
           <h2 className={ui.heading}>PrintHub Connect</h2>
           <p className="text-dim">
-            {data.connectEnabled
-              ? "Gestionează calculatoarele care imprimă prin contul tău."
-              : "Imprimarea din Windows este dezactivată."}
+            {server
+              ? "Permite asocierea calculatoarelor Windows cu serverul."
+              : data.connectEnabled
+                ? "Gestionează calculatoarele care imprimă prin contul tău."
+                : "Imprimarea din Windows este dezactivată."}
           </p>
         </div>
-        {admin && (
+        {server && (
           <PreferenceSwitch
             label="Permite PrintHub Connect"
             selected={data.connectEnabled}
@@ -69,39 +71,38 @@ export default function Devices({
           />
         )}
       </div>
-      {data.connectEnabled && (
+      {!server && data.connectEnabled && (
         <div className="px-6 pb-4">
           <Link className={ui.link} href="/connect">
             Asociază un calculator
           </Link>
         </div>
       )}
-      {data.devices.map((d) => (
-        <div key={d.id} className={ui.setting}>
-          <Monitor />
-          <div>
-            <strong>
-              {d.name} · Connect {d.version} pentru Windows
-            </strong>
-            <p className="text-dim">
-              Asociat {time(d.created)} · Ultima activitate {time(d.seen)}
-            </p>
+      {!server &&
+        data.devices.map((d) => (
+          <div key={d.id} className={ui.setting}>
+            <Monitor />
+            <div>
+              <strong>
+                {d.name} · Connect {d.version} pentru Windows
+              </strong>
+              <p className="text-dim">
+                Asociat {time(d.created)} · Ultima activitate {time(d.seen)}
+              </p>
+            </div>
+            {d.renew * 1000 <= Date.now() ? (
+              <span className="text-dim">Expirat</span>
+            ) : (
+              <Button
+                isDisabled={busy}
+                variant="danger-soft"
+                onPress={() => revoke(d.id)}
+              >
+                Revocă
+              </Button>
+            )}
           </div>
-          {d.revoked || d.renew * 1000 <= Date.now() ? (
-            <span className="text-dim">
-              {d.revoked ? "Revocat" : "Expirat"}
-            </span>
-          ) : (
-            <Button
-              isDisabled={busy}
-              variant="danger-soft"
-              onPress={() => revoke(d.id)}
-            >
-              Revocă
-            </Button>
-          )}
-        </div>
-      ))}
+        ))}
       {error && (
         <p className={ui.alert} role="alert">
           {error}

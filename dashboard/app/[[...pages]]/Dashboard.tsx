@@ -535,7 +535,7 @@ export default function Dashboard({
     <div data-panel="" className="peer flex-1 bg-page text-ink">
       <aside className="flex items-center justify-between bg-[#12192e] px-4 py-3 text-white panel:fixed panel:inset-y-0 panel:left-0 panel:w-[193px] panel:flex-col panel:items-stretch panel:justify-start panel:px-2.5 panel:py-[26px] panel:[&>div:first-child]:px-2.5 roomy:w-[235px] roomy:px-[18px] roomy:pt-8 roomy:pb-5">
         <Brand />
-        <nav className="fixed inset-x-0 bottom-0 z-10 grid auto-cols-fr grid-flow-col gap-1 bg-[#12192e] px-1 pt-2 pb-[calc(8px+env(safe-area-inset-bottom))] panel:static panel:mt-[58px] panel:grid-flow-row panel:gap-[7px] panel:p-0">
+        <nav className="fixed inset-x-0 bottom-0 z-30 grid auto-cols-fr grid-flow-col gap-1 bg-[#12192e] px-1 pt-2 pb-[calc(8px+env(safe-area-inset-bottom))] panel:static panel:mt-[58px] panel:grid-flow-row panel:gap-[7px] panel:p-0">
           {tabs
             .filter((t) => user.admin || t.path !== "utilizatori")
             .map(({ path, text, Icon }, i) => (
@@ -577,7 +577,7 @@ export default function Dashboard({
           </Button>
         </div>
       </aside>
-      <main className="px-4 pt-6 pb-7 panel:ml-[193px] panel:px-[3vw] panel:py-[30px] roomy:ml-[235px] roomy:px-[5vw] roomy:pt-10 roomy:pb-8">
+      <main className="isolate px-4 pt-6 pb-7 panel:ml-[193px] panel:px-[3vw] panel:py-[30px] roomy:ml-[235px] roomy:px-[5vw] roomy:pt-10 roomy:pb-8">
         <div className="mx-auto grid max-w-[1170px] grid-cols-1 gap-4 panel:gap-[19px]">
           <header
             className={
@@ -596,7 +596,9 @@ export default function Dashboard({
                   {offline ? "Deconectat" : "CUPS conectat"}
                 </small>
               )}
-              <h1 className={ui.title}>{tabs[tab].title}</h1>
+              <h1 className={ui.title}>
+                {user.admin && path === "cont" ? "Setări" : tabs[tab].title}
+              </h1>
             </div>
             <div className={ui.actions}>
               {busy ? (

@@ -10,7 +10,7 @@ import {
   Copy,
   Smartphone,
 } from "lucide-react";
-import { Button, Chip, Input } from "@heroui/react";
+import { Button, Chip, Input, Tabs } from "@heroui/react";
 import QRCode from "qrcode";
 import { auth } from "@/lib/client";
 import type { Viewer } from "@/lib/server";
@@ -100,8 +100,8 @@ export default function Account({
       setBusy(false);
     }
   }
-  return (
-    <div className="mt-[15px] grid max-w-[850px] grid-cols-1 gap-4">
+  const account = (
+    <div className="grid grid-cols-1 gap-4">
       <section
         className={`${ui.box} flex flex-wrap items-center gap-4 p-4 wrap-anywhere panel:p-6 [&>div:nth-child(2)]:min-w-[135px] [&>div:nth-child(2)]:flex-1 [&_h2]:mb-1 [&_h2]:text-[17px]`}
       >
@@ -117,31 +117,7 @@ export default function Account({
         </Chip>
       </section>
       <Profile user={user} mail={snapshot.mail} />
-      {user.admin && (
-        <UploadSettings policy={snapshot.uploads} refresh={refresh} />
-      )}
       <Alerts user={user} snapshot={snapshot} refresh={refresh} />
-      {user.admin && (
-        <section className={`${ui.box} ${ui.setting}`}>
-          <Users />
-          <div>
-            <h2 className={ui.heading}>Înregistrări publice</h2>
-            <p className="text-dim">
-              {snapshot.signup
-                ? "Vizitatorii pot crea conturi noi."
-                : "Doar conturile existente se pot conecta."}
-            </p>
-          </div>
-          <PreferenceSwitch
-            label="Înregistrări publice"
-            selected={snapshot.signup}
-            save={async (enabled) => {
-              await call("registration", { enabled });
-              await refresh();
-            }}
-          />
-        </section>
-      )}
       <section className={`${ui.box} ${ui.setting}`}>
         <ShieldCheck />
         <div>
@@ -199,7 +175,7 @@ export default function Account({
           </div>
         ))}
       </section>
-      <Devices admin={user.admin} data={snapshot} refresh={refresh} />
+      <Devices data={snapshot} refresh={refresh} />
       <DocumentCleanup
         userId={user.id}
         jobs={snapshot.jobs}
@@ -294,6 +270,66 @@ export default function Account({
             </form>
           )}
         </Panel>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="mt-[15px] max-w-[850px] min-w-0">
+      {user.admin ? (
+        <Tabs defaultSelectedKey="account">
+          <Tabs.ListContainer>
+            <Tabs.List aria-label="Setări">
+              <Tabs.Tab id="account">
+                Setări cont
+                <Tabs.Indicator />
+              </Tabs.Tab>
+              <Tabs.Tab id="server">
+                Setări server
+                <Tabs.Indicator />
+              </Tabs.Tab>
+            </Tabs.List>
+          </Tabs.ListContainer>
+          <Tabs.Panel
+            id="account"
+            shouldForceMount
+            className="data-[inert=true]:hidden"
+          >
+            {account}
+          </Tabs.Panel>
+          <Tabs.Panel
+            id="server"
+            shouldForceMount
+            className="data-[inert=true]:hidden"
+          >
+            <div className="grid grid-cols-1 gap-4">
+              <section className={`${ui.box} ${ui.setting}`}>
+                <Users />
+                <div>
+                  <h2 className={ui.heading}>Înregistrări publice</h2>
+                  <p className="text-dim">
+                    {snapshot.signup
+                      ? "Vizitatorii pot crea conturi noi."
+                      : "Doar conturile existente se pot conecta."}
+                  </p>
+                </div>
+                <PreferenceSwitch
+                  label="Înregistrări publice"
+                  selected={snapshot.signup}
+                  save={async (enabled) => {
+                    await call("registration", { enabled });
+                    await refresh();
+                  }}
+                />
+              </section>
+
+              <Devices server data={snapshot} refresh={refresh} />
+              <UploadSettings policy={snapshot.uploads} refresh={refresh} />
+            </div>
+          </Tabs.Panel>
+        </Tabs>
+      ) : (
+        account
       )}
     </div>
   );

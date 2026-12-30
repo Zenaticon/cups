@@ -81,6 +81,19 @@ async function init() {
       autoSignIn: false,
       minPasswordLength: 10,
       maxPasswordLength: 128,
+      resetPasswordTokenExpiresIn: 1800,
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, token }) => {
+        if (!canMail) return;
+        // Keep the response independent of account existence and SMTP latency.
+        const link = new URL("/login", url.origin);
+        link.searchParams.set("token", token);
+        void mail(user.email, {
+          kind: "reset",
+          username: user.name,
+          url: link.href,
+        }).catch(() => console.error("Password reset email delivery failed"));
+      },
     },
     emailVerification: {
       sendOnSignUp: true,
@@ -97,6 +110,8 @@ async function init() {
       window: 60,
       max: 100,
       customRules: {
+        "/request-password-reset": { window: 300, max: 5 },
+        "/reset-password": { window: 300, max: 10 },
         "/sign-in/email": { window: 60, max: 10 },
         "/sign-in/username": { window: 60, max: 10 },
         "/sign-up/email": { window: 60, max: 8 },

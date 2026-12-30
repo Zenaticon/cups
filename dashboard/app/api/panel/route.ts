@@ -1,4 +1,10 @@
-import { preferencesForConnect, panelConnect } from "@/lib/connect/devices";
+import { cookies } from "next/headers";
+import {
+  preferencesForConnect,
+  panelConnect,
+  linkLocal,
+  handoffCookie,
+} from "@/lib/connect/devices";
 import { pending, stopWaiting, dismissUnknown } from "@/lib/connect/jobs";
 import { server, settings } from "@/lib/server";
 import {
@@ -130,6 +136,18 @@ export async function POST(req: Request) {
           },
         });
       return send(result);
+    }
+    if (action === "linkLocal") {
+      const jar = await cookies();
+      const name = handoffCookie(origin);
+      linkLocal(db, user, data.code, jar.get(name)?.value);
+      jar.set(name, "", {
+        path: "/",
+        maxAge: 0,
+        secure: origin.startsWith("https:"),
+        httpOnly: true,
+      });
+      return send({});
     }
     if (
       [

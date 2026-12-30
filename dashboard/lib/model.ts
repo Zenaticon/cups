@@ -47,7 +47,6 @@ export type Snapshot = {
     version: string;
     created: number;
     seen: number;
-    revoked: number | null;
     renew: number;
   }[];
   pendingConnect: {
